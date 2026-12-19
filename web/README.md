@@ -4,7 +4,7 @@ Draw a drum (a polygon, a freeform curve with holes, or a formula r = f(θ)), co
 (2D) or as surfaces over the domain (3D), optionally oscillating in time according to
 the wave equation.
 
-Live: https://epa058.github.io/Kac/web/
+Live: https://simon-eggtarts-chen.github.io/Kac/web/
 
 ## Two ways to run it
 
