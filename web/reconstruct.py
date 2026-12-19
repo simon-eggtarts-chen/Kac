@@ -25,7 +25,10 @@ The phi^4 steps follow the reconstruction in the notes (handoff section 5):
    trilateration, solved by least squares from glued local pieces or Isomap), and a
    bootstrap estimate of how well the distances determine each point.
 5. The distance from each point to the boundary from the heat diagonal
-   (van den Berg), and the boundary as the envelope of the inscribed disks.
+   (van den Berg), read off in the time window that the point's own data select
+   (wall_distances), and the boundary as the envelope of the inscribed disks. As in
+   the procedure, these distances are found before the embedding, which uses them
+   to correct the local distances near the boundary (local_distances).
 
 With finitely many modes the T_kl do not commute exactly, so step 2 needs a
 numerical surrogate for characters. We use the local maxima of the quartic form
@@ -312,19 +315,43 @@ def heat_diag(V: np.ndarray, omega: np.ndarray, t: float) -> np.ndarray:
     return (V * V) @ np.exp(-t * omega)
 
 
-def local_distances(V: np.ndarray, omega: np.ndarray, t: float):
-    """|x_r - x_s|^2 ~ -4 (t + tau_rs) log q_rs with q_rs = |G_rs| / sqrt(G_rr G_ss).
+def local_distances(V: np.ndarray, omega: np.ndarray, t: float, delta: np.ndarray | None = None):
+    """|x_r - x_s|^2 ~ -4 (t + tau) log q_rs with q_rs = |G_rs| / sqrt(G_rr G_ss).
 
-    A state behaves like a delta smoothed by the heat flow for an intrinsic time
-    tau_r, which makes G_t(r, r) ~ tau_r / (t + tau_r) in the interior; tau_r is
-    read off from that relation and tau_rs is the mean of tau_r and tau_s.
+    A state behaves like a delta smoothed by the heat flow for a time tau, which
+    makes G_t(r, r) ~ tau / (t + tau) in the interior.
+
+    Without wall distances (delta None), tau_r is read off from that relation for each
+    state and tau_rs is the mean of tau_r and tau_s.
+
+    With the distances delta_r of the states to the boundary (Step 3), two corrections
+    remove the bias of the pairs near the boundary (6-9 % too short at t = 8/omega_N):
+    (i) one smoothing time for all states, the median tau_r of the deepest quarter:
+        near the boundary G_rr is lowered by the boundary itself, and read as a
+        smaller tau_r it shortens the distance;
+    (ii) the one-wall image factor: near a straight wall, with |x - y*|^2 =
+        |x - y|^2 + 4 delta_x delta_y for the mirror image y* of y,
+            q = e^{-|x-y|^2/4s} (1 - e^{-delta_x delta_y/s}) / sqrt((1 - e^{-delta_x^2/s})(1 - e^{-delta_y^2/s})),
+        s = t + tau, and the second factor is divided out.
     """
     G = heat_gram(V, omega, t)
     g = np.clip(np.diag(G).copy(), 1e-300, 1 - 1e-12)
     tau = t * g / (1 - g)
     q = np.abs(G) / np.sqrt(np.outer(g, g))
-    tb = 0.5 * (tau[:, None] + tau[None, :])
-    D = np.sqrt(np.maximum(-4 * (t + tb) * np.log(np.clip(q, 1e-300, 1.0)), 0.0))
+    if delta is None:
+        s = t + 0.5 * (tau[:, None] + tau[None, :])
+        logB = 0.0
+    else:
+        delta = np.asarray(delta, dtype=float)
+        deep = delta >= np.quantile(delta, 0.75)
+        tau = np.full_like(tau, float(np.median(tau[deep])))
+        s = t + tau[0]
+        dx, dy = delta[:, None], delta[None, :]
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            logB = np.log(-np.expm1(-dx * dy / s)) \
+                - 0.5 * (np.log(-np.expm1(-dx ** 2 / s)) + np.log(-np.expm1(-dy ** 2 / s)))
+        logB = np.nan_to_num(logB, nan=0.0, posinf=0.0, neginf=0.0)
+    D = np.sqrt(np.maximum(-4 * s * (np.log(np.clip(q, 1e-300, 1.0)) - logB), 0.0))
     np.fill_diagonal(D, 0.0)
     return D, tau
 
@@ -585,9 +612,87 @@ def embedding_uncertainty(D: np.ndarray, A: np.ndarray, X: np.ndarray, labels: n
 # Step 5: distance to the boundary and the boundary curve
 # ---------------------------------------------------------------------------
 
+WALL_TIMES = np.geomspace(1.5, 24.0, 18)        # t * omega_N for the adaptive window
+
+
+def calibrate_smoothing(V: np.ndarray, omega: np.ndarray, t_cal=(4.0, 8.0, 16.0), deep_frac: float = 0.25):
+    """The common smoothing time tau and amplitude A of the (unit) states, from the
+    deepest ones (largest G_t(r, r) at the longest time), where G_t ~ A / (t + tau)."""
+    tc = np.asarray(t_cal, dtype=float) / omega[-1]
+    Gc = np.array([heat_diag(V, omega, t) for t in tc])                  # (nc, R)
+    deep = Gc[-1] >= np.quantile(Gc[-1], 1 - deep_frac)
+    A_s, tau_s = [], []
+    for r in np.flatnonzero(deep):
+        slope, icpt = np.polyfit(tc, 1.0 / Gc[:, r], 1)                   # 1/G = (t + tau)/A
+        if slope > 0:
+            A_s.append(1.0 / slope)
+            tau_s.append(icpt / slope)
+    return float(np.median(A_s)), float(max(np.median(tau_s), 0.0))
+
+
+def wall_distances(heat, omega: np.ndarray, norm, tau: float, times=None, floor: float = 0.02,
+                   flat: float = 0.04, cap: float = 2.0):
+    """delta-hat for each point, from the time window that its own data select.
+
+    heat(t) gives the diagonal of the heat pairing of every point (k_t(xi, xi) for phi^3,
+    G_t(r, r) for phi^4) and norm(s) the factor that turns it into h = (4 pi t)^{d/2}
+    k_t / lambda^2 at the effective time s = t + tau (tau: smoothing time of the states).
+    Then d(s)^2 = -s log(1 - h) is the procedure's -t log D-hat_t. For a point near one
+    straight wall it is constant in s (method of images, D_t = e^{-d^2/t}); near other
+    boundaries it varies slowly. In the data it changes at early times, where the
+    smearing of the states dominates, and at late times, where a second wall or a
+    corner is felt. So for each point:
+      1. the times where the wall is felt at all, 1 - h > floor, on a geometric grid
+         of t * omega_N from 1.5 to 24 (WALL_TIMES);
+      2. the flattest stretch of log d against log s: the pair of neighbouring times
+         with the smallest slope, extended while the slope stays below
+         max(flat, twice that smallest slope);
+      3. delta-hat = the median of d over that stretch.
+    A point where the wall is not felt by the last time gets the cap
+    cap * (t_max + tau)^{1/2}, a lower bound. Returns delta-hat, the capped flags and
+    the window of each point (first and last t * omega_N).
+    """
+    tw = WALL_TIMES if times is None else np.asarray(times, dtype=float)
+    ts = tw / omega[-1]
+    S = ts + tau
+    K = np.array([heat(t) for t in ts])                                   # (nt, R)
+    h = norm(S)[:, None] * K
+    use = (1.0 - h) > floor
+    with np.errstate(divide="ignore", invalid="ignore"):
+        d = np.sqrt(np.where(use, -S[:, None] * np.log(np.where(use, 1.0 - h, 1.0)), np.nan))
+    dmax = cap * math.sqrt(ts[-1] + tau)
+    R = K.shape[1]
+    out = np.full(R, dmax)
+    win = np.full((R, 2), np.nan)
+    ls = np.log(S)
+    for r in range(R):
+        idx = np.flatnonzero(use[:, r])
+        if len(idx) == 0:
+            continue
+        if len(idx) == 1:
+            out[r] = d[idx[0], r]
+            win[r] = tw[idx[0]]
+            continue
+        sl = np.abs(np.diff(np.log(d[idx, r])) / np.diff(ls[idx]))
+        k = int(np.argmin(sl))
+        thr = max(flat, 2.0 * sl[k])
+        a, b = k, k + 1
+        while a > 0 and sl[a - 1] <= thr:
+            a -= 1
+        while b < len(sl) and sl[b] <= thr:
+            b += 1
+        sel = idx[a:b + 1]
+        out[r] = float(np.median(d[sel, r]))
+        win[r] = [tw[sel[0]], tw[sel[-1]]]
+    out = np.minimum(out, dmax)
+    return out, out >= dmax, win
+
+
 def boundary_distances(V: np.ndarray, omega: np.ndarray, ts: np.ndarray,
                        t_cal=(4.0, 8.0, 16.0), deep_frac: float = 0.25, cap: float = 2.0):
-    """Distance from each state to the boundary from its heat diagonal.
+    """Distance from each state to the boundary from its heat diagonal: the earlier
+    one-wall fit at fixed times. No longer used by the reconstruction (wall_distances
+    replaced it); kept for comparison.
 
     Near a straight boundary at distance d, a delta smoothed by the heat flow for
     a time tau has (method of images)
@@ -981,11 +1086,12 @@ def reconstruct(omega, Lam, **kw) -> dict:
     return _run_sync(reconstruct_async(omega, Lam, **kw))
 
 
-def _chart(V, omega, t_dist, uncertainty, seed, say, timings):
-    """Local distances between the states, the planar chart and its uncertainty."""
+def _chart(V, omega, t_dist, uncertainty, seed, say, timings, delta=None):
+    """Local distances between the states (corrected near the boundary with the wall
+    distances delta, if given), the planar chart and its uncertainty."""
     t1 = time.perf_counter()
     td = t_dist / omega[-1]
-    D, tau = local_distances(V, omega, td)
+    D, tau = local_distances(V, omega, td, delta)
     tau_med = float(np.median(tau))
     X, radius, stress_rms, nloc, ncomp, emb = embed_points(D, 2.5 * math.sqrt(td + tau_med))
     timings["embedding"] = time.perf_counter() - t1
@@ -1033,7 +1139,7 @@ def _domain(out, rad, lipschitz=False):
 
 
 async def reconstruct_async(omega, Lam, seed: int = 0, n_starts: int | None = None,
-                            t_dist: float = 8.0, t_fit=(2.0, 4.0, 8.0, 16.0), lipschitz: bool = False,
+                            t_dist: float = 8.0, lipschitz: bool = False,
                             uncertainty: bool = True, overwrite: bool = False, progress=None,
                             ops=None) -> dict:
     """Reconstruct the drum from (omega, Lambda) (phi^4).
@@ -1044,6 +1150,9 @@ async def reconstruct_async(omega, Lam, seed: int = 0, n_starts: int | None = No
     the pair matrix in place instead of copying it. uncertainty=False skips the
     bootstrap estimate of the position uncertainty. ops does the large matrix steps
     (LocalOps by default; kac_core.PoolOps in the browser): the result is the same.
+    The wall distances (adaptive window, wall_distances, with the normalisation of
+    calibrate_smoothing) come before the chart, whose local distances they correct,
+    and are the radii of the disks.
     """
     t0 = time.perf_counter()
     global _core_failed
@@ -1072,15 +1181,18 @@ async def reconstruct_async(omega, Lam, seed: int = 0, n_starts: int | None = No
     V = await localized_states_async(Cn, N, n_starts or 3 * N, rng, ops=ops)
     timings["states"] = time.perf_counter() - t1
 
-    say("heat-kernel distances and embedding")
-    out = _chart(V, omega, t_dist, uncertainty, seed, say, timings)
-
+    # Step 3 before Step 4, as in the procedure: the chart uses the wall distances
     say("distances to the boundary")
     t1 = time.perf_counter()
-    rad, censored = boundary_distances(V, omega, np.asarray(t_fit, dtype=float) / omega[-1])
-    _domain(out, rad, lipschitz)
+    A, tau = calibrate_smoothing(V, omega)
+    delta, capped, window = wall_distances(lambda t: heat_diag(V, omega, t), omega, lambda S: S / A, tau)
     timings["boundary"] = time.perf_counter() - t1
+
+    say("heat-kernel distances and embedding")
+    out = _chart(V, omega, t_dist, uncertainty, seed, say, timings, delta)
+    _domain(out, delta, lipschitz)
     timings["total"] = time.perf_counter() - t0
+    out.update({"wall_distance": delta, "wall_window": window, "wall_capped": capped})
     out.update({"power": 4, "n_modes": N, "coupling": lam, "timings": timings})
     return out
 
@@ -1101,8 +1213,11 @@ async def reconstruct_cubic_async(omega, L3, seed: int = 0, n_starts: int | None
     Step 1: the points xi_r = Lambda(v_r, v_r, .) from the maxima of Lambda(v, v, v)
     (cubic_states). Step 2: the heat pairing k_t(xi, eta) = sum_k e^{-t omega_k} xi_k eta_k;
     lambda-hat from the points (cubic_coupling); local distances from the normalised
-    pairing, which is the same for xi_r and v_r (xi_r = T(v_r) v_r). Step 3: delta-hat
-    from k_t(xi, xi) / lambda-hat^2 (cubic_wall_distances). Steps 4 and 5 as for phi^4.
+    pairing, which is the same for xi_r and v_r (xi_r = T(v_r) v_r). Step 3: from
+    k_t(xi, xi) / lambda-hat^2, delta-hat in the adaptive window (wall_distances,
+    returned as wall_distance) and the extrapolation over fixed times
+    (cubic_wall_distances), which the chart and the disks use (see the comment below).
+    Steps 4 and 5 as for phi^4.
     The sign of lambda is not determined by phi^3 data; lambda > 0 is the convention.
     """
     t0 = time.perf_counter()
@@ -1126,15 +1241,25 @@ async def reconstruct_cubic_async(omega, L3, seed: int = 0, n_starts: int | None
     lam, tau, lam_r = cubic_coupling(Xi, omega, t_coupling)
     timings["coupling"] = time.perf_counter() - t1
 
-    say("heat-kernel distances and embedding")
-    out = _chart(V, omega, t_dist, uncertainty, seed, say, timings)
-
+    # Step 3 before Step 4, as in the procedure: the chart uses the wall distances
     say("distances to the boundary")
     t1 = time.perf_counter()
-    rad, capped = cubic_wall_distances(Xi, omega, lam, tau, t_wall)
-    _domain(out, rad, lipschitz)
+    norm = lambda S: 4 * np.pi * S / lam ** 2
+    delta, capped, window = wall_distances(lambda t: (Xi * Xi) @ np.exp(-t * omega), omega, norm, tau)
+    # For phi^3 the chart and the disks use instead the extrapolation of d^2 to s = 0
+    # over the fixed times t_wall, which keeps the early-time excess of d (about 0.1
+    # wavelength near the boundary). The phi^3 states lie that much farther from the
+    # boundary in the chart than delta-hat (the distance of their peak) says: disks of
+    # radius delta-hat fall short of the boundary, and the larger radius fits it best
+    # (tests in README, "Wall distances"). delta-hat is returned as wall_distance.
+    rad, _ = cubic_wall_distances(Xi, omega, lam, tau, t_wall)
     timings["boundary"] = time.perf_counter() - t1
+
+    say("heat-kernel distances and embedding")
+    out = _chart(V, omega, t_dist, uncertainty, seed, say, timings, rad)
+    _domain(out, rad, lipschitz)
     timings["total"] = time.perf_counter() - t0
+    out.update({"wall_distance": delta, "wall_window": window, "wall_capped": capped})
     out.update({"power": 3, "n_modes": N, "coupling": lam,
                 "coupling_points": lam_r,        # lambda_r of each point; lambda-hat is their sup
                 "tau_points": tau,               # smoothing time of the deepest points

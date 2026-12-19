@@ -129,6 +129,80 @@ export function domainSpec(loops) {
   return out;
 }
 
+// A hand-drawn outline (a polyline in world coordinates, in drawing order) as a freeform
+// loop. If its ends do not meet (gap above 4 % of its length), a straight edge closes it:
+// both ends become corners, and between two corners the boundary is straight. Sharp turns
+// of the stroke (above 60 degrees over ~1.5 % of its length) become corners too; the rest
+// gets smooth handles about 1/24 of the length apart. Returns {pts, corner}, counter-
+// clockwise, or null if the stroke is too short. Self-crossings are left to validateLoops.
+export function loopFromStroke(raw) {
+  const P = [];
+  for (const p of raw) {
+    const q = P[P.length - 1];
+    if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-12) P.push([p[0], p[1]]);
+  }
+  if (P.length < 4) return null;
+  const cum = [0];
+  for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+  const L = cum[cum.length - 1];
+  if (!(L > 0)) return null;
+  const last = P[P.length - 1];
+  const open = Math.hypot(last[0] - P[0][0], last[1] - P[0][1]) > 0.04 * L;
+
+  // resample at M points evenly spaced along the stroke
+  const M = 480;
+  const R = [];
+  for (let m = 0, i = 1; m < M; m++) {
+    const s = open ? (L * m) / (M - 1) : (L * m) / M;
+    while (i < cum.length - 1 && cum[i] < s) i++;
+    const f = (s - cum[i - 1]) / Math.max(cum[i] - cum[i - 1], 1e-15);
+    R.push([P[i - 1][0] + f * (P[i][0] - P[i - 1][0]), P[i - 1][1] + f * (P[i][1] - P[i - 1][1])]);
+  }
+  const at = (i) => R[((i % M) + M) % M];
+
+  // turning angle over a window of w samples on each side; corners at its sharp maxima
+  const w = Math.max(2, Math.round(0.015 * M));
+  const ang = new Float64Array(M);
+  for (let i = 0; i < M; i++) {
+    if (open && (i < w || i > M - 1 - w)) continue;
+    const a = at(i - w), b = at(i), c = at(i + w);
+    const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]];
+    const nu = Math.hypot(...u), nv = Math.hypot(...v);
+    if (nu > 0 && nv > 0) ang[i] = Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (nu * nv))));
+  }
+  const corners = open ? [0, M - 1] : [];        // the ends of an open stroke, joined by a straight edge
+  const order = [...ang.keys()].filter((i) => ang[i] > Math.PI / 3).sort((x, y) => ang[y] - ang[x]);
+  const near = (i, j) => { const d = Math.abs(i - j); return Math.min(d, open ? d : M - d) < 2 * w; };
+  for (const i of order) if (!corners.some((j) => near(i, j))) corners.push(i);
+  corners.sort((x, y) => x - y);
+
+  // handles: the corners, and smooth handles spread evenly between them
+  const spacing = L / 24;
+  const pts = [], corner = [];
+  if (!corners.length) {                          // a smooth closed curve
+    const H = Math.max(6, Math.min(48, Math.round(L / spacing)));
+    for (let h = 0; h < H; h++) { pts.push(at(Math.round((h * M) / H))); corner.push(false); }
+  } else {
+    const nc = corners.length;
+    for (let c = 0; c < nc; c++) {
+      const i0 = corners[c];
+      const i1 = c + 1 < nc ? corners[c + 1] : (open ? null : corners[0] + M);
+      pts.push(at(i0)); corner.push(true);
+      if (i1 === null) break;                      // the last corner of an open stroke: the straight edge follows
+      const n = Math.max(1, Math.round(((i1 - i0) * (open ? L / (M - 1) : L / M)) / spacing));
+      for (let k = 1; k < n; k++) { pts.push(at(Math.round(i0 + (k * (i1 - i0)) / n))); corner.push(false); }
+    }
+  }
+  if (pts.length < 3) return null;
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  if (area < 0) { pts.reverse(); corner.reverse(); }
+  return { pts, corner };
+}
+
 export function cloneLoops(loops) {
   return loops.map((L) => ({ pts: L.pts.map((p) => [p[0], p[1]]), corner: [...L.corner] }));
 }

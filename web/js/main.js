@@ -1,8 +1,8 @@
 // Application state and UI wiring.
 
 import { Plane2D } from './view2d.js';
-import { isSimple, signedArea, perimeter, bbox, niceStep, formatTick, polygonWithHolesOk, loopsMeasure } from './geometry.js';
-import { FreeformEditor, FREEFORM_PRESETS, cloneLoops, validateLoops, measureLoops, domainSpec } from './freeform.js';
+import { isSimple, signedArea, perimeter, bbox, niceStep, formatTick, polygonWithHolesOk, loopsMeasure, pointInPolygon } from './geometry.js';
+import { FreeformEditor, FREEFORM_PRESETS, cloneLoops, validateLoops, measureLoops, domainSpec, loopFromStroke } from './freeform.js';
 import { compileFormula, sampleFormula, FormulaGraph, drawDrumPreview, FORMULA_PRESETS, fmtNum, fourierFormula, fourierProject, fourierMinWidth } from './formula.js';
 import { buildSolution, modeValues, triRange, contour, rasterize } from './field.js';
 import { createEngine } from './engine.js';
@@ -40,6 +40,11 @@ const state = {
   fxTextBefore: null, fourierTouched: false,
   pts: [], polyHoles: [], undo: null, redo: null, snap: false,     // polygon mode: the polygon and its holes
   locked: false, busy: false, view3d: false,
+  step: 'draw',                    // the step shown: 'draw', 'play' or 'recon'
+  freehand: false,                 // Freeform: the next drag draws the outline by hand
+  // a strike of the drum (Play: tap it): {w, A, linear}; the mallet (0 soft ... 1 hard) and
+  // the ring-out time of mode 1 in seconds
+  tap: null, mallet: 0.55, ringOut: 1.5,
   sol: null, modeData: null,
   playing: false, t: 0, speed: 1, tMax: 10, tDrag: false,
   levels: 6, showFill: true, height: 1, wire: false,
@@ -128,6 +133,15 @@ const app = {
     return [];
   },
   onGraphHover(x) { state.fxHover = x; drawFxPreview(); },
+  // Freeform, Draw by hand: the stroke becomes the drum
+  finishFreehand(pts) { finishFreehand(pts); },
+  // Play: a click on the drum strikes it there
+  // Play: a click on the drum strikes it there (a click that only closes the Display menu,
+  // or one outside the drum, does nothing)
+  onPlaneTap(w) {
+    if (state.step !== 'play' || !state.sol || !$('displayPop').classList.contains('hidden')) return;
+    if (insideSolvedDrum(w)) strike(w);
+  },
   onBrushWidth(w) { updateBrushLabel(w); },
   // delete vertex i of loop `loop` (0: the polygon; k: hole k), or the whole hole if it
   // would have fewer than 3 vertices (or whole = true)
@@ -156,6 +170,10 @@ const app = {
 
 const plane = new Plane2D($('plane'), app);
 plane.view.scale = Math.min(plane.W, plane.H) / 12;
+// the drum is centred in the part of the canvas that the side panel leaves free
+const panelRight = () => $('panel').getBoundingClientRect().right;
+plane.padLeft = panelRight();
+plane.view.cx = -plane.padLeft / 2 / plane.view.scale;
 const ffEditor = new FreeformEditor(plane, app);
 const fxGraph = new FormulaGraph($('graph'), app);
 
@@ -383,6 +401,8 @@ function setMode(m) {
   plane.fieldCache = null;
   for (const b of document.querySelectorAll('#modeSeg .seg-btn')) b.classList.toggle('active', b.dataset.mode === m);
   for (const el of document.querySelectorAll('[data-for-mode]')) el.classList.toggle('hidden', !el.dataset.forMode.split(' ').includes(m));
+  buildPresetGrid();
+  setFreehand(false);
   $('btnEdit').textContent = MODE_EDIT[m];
   $('btnClear').textContent = m === 'polygon' ? 'Clear' : 'Reset';
   $('btnClear').title = m === 'polygon' ? 'Remove all vertices' : m === 'freeform' ? 'Back to the unit disk' : 'Back to f(x) = 1, the unit disk';
@@ -466,19 +486,20 @@ function onPolygonChanged() {
     const np = loops.reduce((a, L) => a + L.pts.length, 0), nc = loops.reduce((a, L) => a + L.corner.filter(Boolean).length, 0);
     const err = domainError();
     const m = err ? null : measureLoops(loops);
-    info = `points: ${np}${nc ? ` (${nc} corner${nc > 1 ? 's' : ''})` : ''} · holes: ${loops.length - 1}` +
-      (m ? ` · area: ${fmt(m.area, 4)} · perimeter: ${fmt(m.perim, 4)}` : '');
+    const nh = loops.length - 1;
+    info = `${np} handles${nc ? ` (${nc} corner${nc > 1 ? 's' : ''})` : ''}${nh ? ` · ${nh} hole${nh > 1 ? 's' : ''}` : ''}` +
+      (m ? ` · area ${fmt(m.area, 4)} · perimeter ${fmt(m.perim, 4)}` : '');
   } else if (state.mode === 'formula') {
     const s = state.fxSample;
-    info = s && s.pts ? `area: ${fmt(s.area, 4)} · perimeter: ${fmt(s.perim, 4)}` +
-      (s.corner.some(Boolean) ? ` · corners: ${s.corner.filter(Boolean).length}` : '') : '';
-  } else if (n === 0) info = 'No vertices yet. Click on the plane to add some.';
-  else if (n < 3) info = `vertices: ${n} · add ${3 - n} more`;
+    info = s && s.pts ? `area ${fmt(s.area, 4)} · perimeter ${fmt(s.perim, 4)}` +
+      (s.corner.some(Boolean) ? ` · ${s.corner.filter(Boolean).length} corners` : '') : '';
+  } else if (n === 0) info = 'No corners yet: click on the canvas to add some, or start from an example.';
+  else if (n < 3) info = `${n} corner${n > 1 ? 's' : ''}: add ${3 - n} more`;
   else if (state.polyHoles.length) {
-    const ms = loopsMeasure(polyLoops());
-    info = `vertices: ${polyLoops().reduce((a, L) => a + L.length, 0)} · holes: ${state.polyHoles.length} · ` +
-      `area: ${fmt(ms.area, 4)} · perimeter: ${fmt(ms.perim, 4)}`;
-  } else info = `vertices: ${n} · area: ${fmt(Math.abs(signedArea(pts)), 4)} · perimeter: ${fmt(perimeter(pts), 4)}`;
+    const ms = loopsMeasure(polyLoops()), nh = state.polyHoles.length;
+    info = `${polyLoops().reduce((a, L) => a + L.length, 0)} corners · ${nh} hole${nh > 1 ? 's' : ''} · ` +
+      `area ${fmt(ms.area, 4)} · perimeter ${fmt(ms.perim, 4)}`;
+  } else info = `${n} corners · area ${fmt(Math.abs(signedArea(pts)), 4)} · perimeter ${fmt(perimeter(pts), 4)}`;
   $('polyInfo').textContent = info;
   refreshButtons();
   plane.hover = null;          // it may point at a vertex that is gone; the next mouse move sets it again
@@ -504,15 +525,16 @@ function refreshButtons() {
   $('fxInput').disabled = !ed;
   for (const el of document.querySelectorAll('#fourierBox input, #fxKindSeg .seg-btn')) el.disabled = !ed;
   for (const b of document.querySelectorAll('#modeSeg .seg-btn')) b.disabled = !ed;
-  $('modeSeg').title = ed ? '' : 'Click "Edit" first to change the drum';
+  $('modeSeg').title = ed ? '' : 'Go back to step 1 (Draw) to change the drum';
   $('snap').disabled = !ed;                       // snapping only matters while editing
   $('snap').closest('label').classList.toggle('disabled', !ed);
   $('btnContinue').disabled = !ed || !!domainError();
   $('btnContinue').classList.toggle('hidden', state.locked);
-  $('btnEdit').classList.toggle('hidden', !state.locked);
-  $('btnEdit').disabled = state.busy;
+  $('btnEdit').disabled = state.busy;          // never shown: step 1 (Draw) does its job
   $('nModes').disabled = !ed;
   $('meshRes').disabled = !ed;
+  for (const b of document.querySelectorAll('#presetGrid button')) b.disabled = !ed;
+  refreshSteps();
 }
 
 function undo() {
@@ -638,7 +660,7 @@ $('btnContinue').onclick = async () => {
 
 $('btnEdit').onclick = () => {
   state.locked = false;
-  state.sol = null; state.modeData = null; state.dyn = null;
+  state.sol = null; state.modeData = null; state.dyn = null; state.tap = null; plane.tapMark = null;
   state.recon = null; state.reconAnim = null; clearFit(); applyRecon();
   setPlaying(false);
   showPitch(sound.setDrum(null));
@@ -649,6 +671,7 @@ $('btnEdit').onclick = () => {
   updateStage();
   refreshButtons();
   plane.dirty = true;
+  setStep('draw');
 };
 
 function showSolution(sol) {
@@ -661,10 +684,9 @@ function showSolution(sol) {
   state.t = 0;
   setTMax(10 * 2 * Math.PI / Math.sqrt(sol.evals[0]));   // ten periods of mode 1
   const i = sol.info;
-  $('solveInfo').innerHTML =
-    `${sol.k} modes · ${sol.n.toLocaleString()} nodes · ${sol.m.toLocaleString()} triangles<br>` +
-    `solved in ${i.timeTotal.toFixed(2)} s`;
-  $('solveInfo').title = `eigensolver: ${i.eigensolver} · meshing ${i.timeMesh.toFixed(2)} s of ${i.timeTotal.toFixed(2)} s`;
+  $('solveInfo').textContent = `${sol.k} modes, computed in ${i.timeTotal.toFixed(2)} s`;
+  $('solveInfo').title = `${sol.n.toLocaleString()} nodes · ${sol.m.toLocaleString()} triangles · ` +
+    `eigensolver: ${i.eigensolver} · meshing ${i.timeMesh.toFixed(2)} s of ${i.timeTotal.toFixed(2)} s`;
   buildModeList(sol);
   $('modes').classList.remove('hidden');
   $('player').classList.remove('hidden');
@@ -676,6 +698,7 @@ function showSolution(sol) {
   $('reconToggles').classList.add('hidden');
   selectMode(0);
   refreshButtons();
+  setStep('play');
 }
 
 // ------------------------------------------------------------ mode list
@@ -690,8 +713,10 @@ function buildModeList(sol) {
     item.dataset.j = j;
     const cv = document.createElement('canvas');
     const w = sol.evals[j];
-    item.innerHTML = `<div class="meta"><div class="name">u${sub(j + 1)}</div>` +
-      `<div>ω${sub(j + 1)} = ${fmt(w)}</div><div class="muted">√ω${sub(j + 1)} = ${fmt(Math.sqrt(w))}</div></div>`;
+    // the pitch relative to mode 1 is what one hears; the eigenvalue is on hover
+    item.innerHTML = `<div class="meta"><div class="name">Mode ${j + 1}</div>` +
+      `<div class="muted">pitch × ${pitchRatio(sol, j)}</div></div>`;
+    item.title = `u${sub(j + 1)}: ω${sub(j + 1)} = ${fmt(w)}, √ω${sub(j + 1)} = ${fmt(Math.sqrt(w))}`;
     item.prepend(cv);
     item.onclick = () => selectMode(j);
     list.appendChild(item);
@@ -749,6 +774,8 @@ function selectMode(j) {
   const range = triRange(sol, u);
   const nodal = contour(sol, u, range, 0);
   state.modeData = { j, u, umax, range, nodal };
+  state.tap = null;                       // back from a strike to the mode
+  plane.tapMark = null;
   for (const el of $('modeList').children) el.classList.toggle('selected', +el.dataset.j === j);
   const sel = $('modeList').children[j];
   if (sel) sel.scrollIntoView({ block: 'nearest' });
@@ -762,11 +789,26 @@ function updateModeLabel() {
   const md = state.modeData;
   if (!md) return;
   const j = md.j, s = sub(j + 1);
-  $('modeLabel').innerHTML = state.phi4
-    ? `<b>Mode ${j + 1}</b> &nbsp;·&nbsp; φ(x, 0) = A u${s}(x)/max|u${s}|, φₜ(x, 0) = 0` +
-      ` &nbsp;·&nbsp; φₜₜ − Δφ + ${state.power === 3 ? '(λ/2) φ²' : '(λ/6) φ³'} = 0 on ${state.sol.k} modes`
-    : `<b>Mode ${j + 1}</b> &nbsp;·&nbsp; u(x, t) = u${s}(x) cos(√ω${s} t)`;
+  // plain words on screen, the equation on hover
+  const el = $('modeLabel');
+  if (state.tap) {
+    el.innerHTML = state.tap.linear
+      ? `<b>Strike</b> <span class="muted">· every mode at once, as loud as the drum moves where you tapped; the high ones fade first</span>`
+      : `<b>Strike</b> <span class="muted">· nonlinear (φ${SUP[state.power]}): the energy moves between modes as it fades</span>`;
+    el.title = 'Initial velocity φₜ(x, 0) = Σ e^(−τω_n) u_n(x₀) u_n(x) (an impulse at x₀, smoothed by the mallet), ' +
+      'with Rayleigh damping: each mode decays at a rate α + βω_n. ⟲ strikes the same place again; pick a mode to go back to it.';
+    return;
+  }
+  if (state.phi4) {
+    el.innerHTML = `<b>Mode ${j + 1}</b> <span class="muted">· nonlinear (φ${SUP[state.power]}): watch the energy spread to other modes</span>`;
+    el.title = `φ(x, 0) = A u${s}(x)/max|u${s}|, φₜ(x, 0) = 0; φₜₜ − Δφ + ${state.power === 3 ? '(λ/2) φ²' : '(λ/6) φ³'} = 0 on ${state.sol.k} modes`;
+  } else {
+    el.innerHTML = `<b>Mode ${j + 1}</b> <span class="muted">· pitch × ${pitchRatio(state.sol, j)} of mode 1</span>`;
+    el.title = `u(x, t) = u${s}(x) cos(√ω${s} t), ω${s} = ${fmt(state.sol.evals[j])}`;
+  }
 }
+// frequency of mode j over that of mode 1 (frequency ∝ √ω)
+function pitchRatio(sol, j) { return Math.sqrt(sol.evals[j] / sol.evals[0]).toFixed(2); }
 
 function amplitude() {
   const md = state.modeData;
@@ -777,9 +819,9 @@ function amplitude() {
 function pushField() {
   const md = state.modeData;
   if (!md) { plane.setField(null); return; }
-  if (state.phi4 && state.dyn) {
+  if ((state.phi4 || state.tap) && state.dyn) {
     const d = state.dyn, range = triRange(state.sol, d.phi);
-    plane.setField({ sol: state.sol, j: md.j, u: d.phi, umax: ampValue(), range,
+    plane.setField({ sol: state.sol, j: md.j, u: d.phi, umax: fieldScale(), range,
                      nodal: contour(state.sol, d.phi, range, 0), amp: 1, levels: state.levels,
                      showFill: state.showFill, dynamic: true, version: ++state.fieldVersion });
     return;
@@ -794,10 +836,10 @@ function refreshDisplays() {
   if (!md) return;
   if (!state.view3d) { pushField(); return; }
   if (!scene3d) return;
-  if (state.phi4 && state.dyn) {
+  if ((state.phi4 || state.tap) && state.dyn) {
     const d = state.dyn, range = triRange(state.sol, d.phi);
     scene3d.amp = 1;
-    scene3d.showMode(d.phi, ampValue(), contour(state.sol, d.phi, range, 0));
+    scene3d.showMode(d.phi, fieldScale(), contour(state.sol, d.phi, range, 0));
   } else {
     scene3d.setAmplitude(amplitude());
   }
@@ -816,9 +858,9 @@ function makeDynamics() {
 function setPower(p) {
   if (p === state.power) return;
   state.power = p;
-  for (const b of document.querySelectorAll('#powerSeg .seg-btn')) b.classList.toggle('active', +b.dataset.p === p);
+  for (const b of document.querySelectorAll('#powerSeg .seg-btn, #reconPowerSeg .seg-btn')) b.classList.toggle('active', +b.dataset.p === p);
   $('phiName').textContent = `φ${SUP[p]} interaction`;
-  $('lambdaLabelText').textContent = 'Coupling constant strength (λ)';
+  $('lambdaLabelText').textContent = 'Strength (λ)';
   $('lambdaLabel').title = `Coupling λ in the action term (λ/${p}!)∫φ${SUP[p]}; also the λ in the vertex ` +
     (p === 3 ? 'Λ_ijk = λ∫u_i u_j u_k' : 'Λ_ijkl = λ∫u_i u_j u_k u_l');
   $('nLambda').title = `Number N of modes whose eigenvalues and vertex ` +
@@ -827,20 +869,26 @@ function setPower(p) {
   if (state.modeData) selectMode(state.modeData.j);
   if (!state.recon) showReconIntro();
   updateNWarning();
+  updateLambdaLabel();
 }
-for (const b of document.querySelectorAll('#powerSeg .seg-btn')) b.onclick = () => setPower(+b.dataset.p);
+for (const b of document.querySelectorAll('#powerSeg .seg-btn, #reconPowerSeg .seg-btn')) b.onclick = () => setPower(+b.dataset.p);
 
-// what the reconstruction will use, before it is run
+// what the reconstruction will use, before it is run: in plain words on the page, the
+// technical description on hover (the ⓘ)
 function showReconIntro() {
-  $('reconInfo').innerHTML = state.power === 3
+  $('reconIntro').title = state.power === 3
     ? 'Uses only the eigenvalues ω_n and the 3-vertex Λ_ijk = λ∫u_i u_j u_k (i, j, k ≤ N) at the current λ. ' +
       'The points of the drum are the approximate joint eigenvalues of the matrices V_k = (Λ_ijk)_ij, ' +
       'read directly from the cubic data (q = 1). The mesh and eigenfunctions are not passed to the reconstruction.'
     : 'Uses only the eigenvalues ω_n and the 4-vertex matrix elements Λ_ijkl at the current λ. ' +
       'The mesh and eigenfunctions are not passed to the reconstruction.';
+  $('reconInfo').innerHTML = '';
+  $('reconSummary').innerHTML = '';
+  $('reconDetails').classList.add('hidden');
 }
 
 function restartDynamics() {
+  if (state.tap && state.dyn) { strike(state.tap.w); return; }   // a strike: strike again
   const md = state.modeData;
   if (!md || !state.dyn) return;
   state.dyn.reset(md.j, ampValue(), lambdaValue());
@@ -852,6 +900,7 @@ function restartDynamics() {
 
 function updateLambdaLabel() {
   $('lambdaVal').textContent = fmt(lambdaValue(), 3);
+  $('reconLambdaNote').textContent = `uses strength λ = ${fmt(lambdaValue(), 3)} (set in Play › Nonlinear)`;
 }
 
 function updatePhi4Info() {
@@ -860,12 +909,14 @@ function updatePhi4Info() {
   const E = d.energy();
   const j = md.j;
   const other = E.quadratic > 0 ? 1 - E.modes[j] / E.quadratic : 0;
-  // The total energy is conserved by the equations, so its change is a numerical error;
-  // it is shown only if it becomes large enough to matter.
-  const drift = (E.total - d.E0) / d.E0;
+  // Undamped, the total energy is conserved by the equations, so its change is a numerical
+  // error; it is shown only if it becomes large enough to matter. A strike is damped: its
+  // energy falls by design, so the panel shows how much is left instead.
+  const drift = state.tap ? 0 : (E.total - d.E0) / d.E0;
   const p = d.power;
+  const head = state.tap ? `energy left: ${pct(E.total / d.E0)} of the strike's` : `energy in other modes: ${pct(other)}`;
   $('phi4Info').innerHTML =
-    `energy in other modes: ${pct(other)} · interaction energy (λ/${p}!)∫φ${SUP[p]}dx: ${pct(E.interaction / E.total)}` +
+    `${head} · interaction energy (λ/${p}!)∫φ${SUP[p]}dx: ${pct(E.interaction / E.total)}` +
     (d.escaped ? ` · <span class="warn">⚠ at t = ${d.escaped.t.toFixed(3)} the field escaped over the barrier of the ` +
       `cubic potential: (λ/6)φ³ is unbounded below, so at this amplitude and λ the motion is not bound. ` +
       `Lower A or λ.</span>`
@@ -883,7 +934,7 @@ function drawEnergyBars(E) {
   ctx.clearRect(0, 0, W, H);
   const k = E.modes.length, bw = W / k;
   const tot = E.quadratic || 1;
-  const j = state.modeData ? state.modeData.j : -1;
+  const j = state.modeData && !state.tap ? state.modeData.j : -1;
   for (let l = 0; l < k; l++) {
     const h = Math.sqrt(Math.max(0, E.modes[l] / tot)) * (H - 2);
     ctx.fillStyle = l === j ? C.aqua : C.gold;
@@ -898,6 +949,7 @@ $('phi4').onchange = (e) => {
   $('ampLabel').classList.toggle('disabled', !state.phi4);
   $('phi4Panel').classList.toggle('hidden', !state.phi4);
   if (state.modeData) selectMode(state.modeData.j);
+  keepDrumClear();
 };
 $('lambda').oninput = (e) => {
   state.lambdaExp = parseFloat(e.target.value);
@@ -969,19 +1021,27 @@ function reconPose(r, s, start) {
 function startAlignAnimation() {
   const r = state.recon;
   if (!r || !state.sol) return;
+  const prevView = state.view3d ? null : { ...plane.view };   // zoomed back to it at the end
   // start beside the original: to its right, at the height of its centre
   const bb = bbox(state.sol.polygon);
   const D = Math.max(bb.xmax - bb.xmin, bb.ymax - bb.ymin);
   const start = [bb.xmax + 0.15 * D + 0.5 * D, 0.5 * (bb.ymin + bb.ymax)];
   if (!state.view3d) {
     const corners = [[bb.xmin, bb.ymin], [bb.xmax, bb.ymax], [start[0] + 0.6 * D, start[1] - 0.6 * D], [start[0] + 0.6 * D, start[1] + 0.6 * D]];
-    const [x0, y0] = plane.toWorld(300, 60), [x1, y1] = plane.toWorld(plane.W - 280, plane.H - 220);
+    // the free part of the canvas: right of the panel, left of the inset
+    const ir = $('inset').getBoundingClientRect();
+    const right = ir.width ? ir.left - 10 : plane.W - 20;
+    const [x0, y0] = plane.toWorld(panelRight() + 10, 20), [x1, y1] = plane.toWorld(right, plane.H - 20);
     const visible = corners.every(([x, y]) => x >= x0 && x <= x1 && y >= y1 && y <= y0);
-    if (!visible) plane.fitTo(corners, 0.5);
+    if (!visible) {
+      plane.padRight = ir.width ? plane.W - ir.left + 14 : 0;
+      plane.fitTo(corners, 0.5);
+      plane.padRight = 0;
+    }
   }
   const { theta, f } = alignment(state.fit || r);
   const dur = (f < 0 ? 3.2 : 2.4) * 1000;
-  state.reconAnim = { t0: performance.now(), dur, s: 0, start, theta, f };
+  state.reconAnim = { t0: performance.now(), dur, s: 0, start, theta, f, prevView };
   $('btnAlign').disabled = true;
   applyRecon();
 }
@@ -1001,6 +1061,8 @@ function stepAlignAnimation(now) {
   if (a.s >= 1) {
     state.reconAnim = null;
     $('btnAlign').disabled = false;
+    // the drum landed on the original: back to the view from before the animation
+    if (a.prevView && !state.view3d) { Object.assign(plane.view, a.prevView); plane.fieldCache = null; plane.dirty = true; }
   }
   applyRecon();
 }
@@ -1079,8 +1141,14 @@ function showReconInfo(r) {
     notes.push(`${r.n_uncertain} point${r.n_uncertain > 1 ? 's' : ''} poorly determined ` +
       `(${NAMES.warn} ring${r.n_uncertain > 1 ? 's' : ''})`);
   }
+  // the result in one sentence; the numbers behind it under Details
+  $('reconSummary').innerHTML =
+    `<span class="swatch"></span><b>Rebuilt</b> from ${r.n_lambda} modes, drawn over the original. ` +
+    `Off by ${pctOfDiam(r.mean_distance / diam)} of the drum's width on average, ` +
+    `${pctOfDiam(r.hausdorff / diam)} at the worst point.` +
+    (r.ambiguous ? ` <span class="warn">⚠ The sound does not pin this shape down well (see Details).</span>` : '');
+  $('reconDetails').classList.remove('hidden');
   $('reconInfo').innerHTML =
-    `<div class="section-title results-title">Results</div>` +
     `<div class="legend"><span class="swatch"></span>reconstructed boundary, superposed on the original ` +
     `by the best rigid motion for comparison</div>` +
     `<div class="results">` +
@@ -1260,6 +1328,7 @@ $('btnRecon').onclick = async () => {
       ? `${res.n_components} pieces, not connected at this resolution` : '';
     applyRecon();
     showReconInfo(res);
+    keepDrumClear();
   } catch (err) {
     app.toast(`Reconstruction failed: ${err.message}`, true);
   } finally {
@@ -1311,6 +1380,7 @@ function setPlaying(on) {
 }
 $('btnPlay').onclick = () => setPlaying(!state.playing);
 $('btnReset').onclick = () => {
+  if (state.tap) { strike(state.tap.w); return; }        // strike the same place again
   if (state.phi4) { restartDynamics(); return; }
   state.t = 0; updateTime(); refreshDisplays();
 };
@@ -1343,7 +1413,7 @@ function setTMax(T) {
 // t = 0 on a fixed grid of steps (dynamics.js), so it does not depend on how t was reached.
 function goToTime(T) {
   state.t = Math.max(0, T);
-  if (state.phi4 && state.dyn) { state.dyn.seek(state.t); clampToEscape(); updatePhi4Info(); }
+  if ((state.phi4 || state.tap) && state.dyn) { state.dyn.seek(state.t); clampToEscape(); updatePhi4Info(); }
   updateTime();
   refreshDisplays();
 }
@@ -1431,7 +1501,228 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !helpWin.classList.contains('hidden')) setHelp(false);
 });
 
+// ------------------------------------------------------------ draw by hand
+// Freeform only: while the tool is on, a drag traces a new outline (view2d.js); on release
+// it becomes the drum (freeform.js, loopFromStroke), closed by a straight edge if its ends
+// do not meet. The tool then switches off, so the outline can be edited as usual.
+function setFreehand(on) {
+  state.freehand = !!on && state.mode === 'freeform';
+  $('btnFreehand').setAttribute('aria-pressed', String(state.freehand));
+  $('btnFreehand').textContent = state.freehand ? '✎ Drawing: drag on the canvas…' : '✎ Draw by hand';
+  plane.canvas.style.cursor = plane._cursor();
+}
+$('btnFreehand').onclick = () => setFreehand(!state.freehand);
+function finishFreehand(pts) {
+  setFreehand(false);
+  const sw = pts.map((p) => plane.toScreen(...p));
+  let len = 0;
+  for (let i = 1; i < sw.length; i++) len += Math.hypot(sw[i][0] - sw[i - 1][0], sw[i][1] - sw[i - 1][1]);
+  if (len < 40) { app.toast('Draw a longer outline: drag around the drum you want.'); return; }
+  const loop = loopFromStroke(pts);
+  if (!loop) { app.toast('That outline is too small; draw it larger.'); return; }
+  const bad = validateLoops([loop]);
+  if (bad) { app.toast('The outline crosses itself. Draw it again without crossing.', true); return; }
+  app.pushUndo();
+  refit3d = true;
+  app.setFreeform([loop]);
+}
+
+// ------------------------------------------------------------------ strike
+// Play: a tap strikes the drum at x0. The mallet gives every mode the initial velocity
+// b_l = e^(-tau omega_l) u_l(x0) (an impulse at x0, smoothed over the mallet's contact:
+// a soft mallet has a large tau and hardly excites the high modes), and Rayleigh damping
+// makes each mode decay at its own rate sigma_l = alpha + beta omega_l, the high ones first.
+//  - Heard: the linear strike is synthesised at its true pitch and speed (sound.strike):
+//    mode l rings with amplitude b_l / sqrt(omega_l) and fades in 1/sigma_l seconds.
+//  - Seen: the same motion, slowed down like every animation here. Its fade is slowed less
+//    than its oscillation (each mode fades over 2.5 x ring-out periods of mode 1), so the
+//    picture rings for a few periods instead of fading in a fraction of one.
+//  - With Nonlinear on, the strike starts the phi^3/phi^4 dynamics from the struck shape
+//    (peak amplitude A), with the same damping, and the sound follows that run.
+function malletTau(ev) {
+  const lo = Math.log(1 / (4 * ev[0])), hi = Math.log(1 / (3 * ev[Math.min(39, ev.length - 1)]));
+  return Math.exp(lo + state.mallet * (hi - lo));       // 0: soft (large tau) ... 1: hard
+}
+// decay rates (1/s) for the ring-out T of mode 1; mode 40 (or the last) fades 6 times faster
+function dampingRates(ev) {
+  const T = state.ringOut, r = Math.min(39, ev.length - 1);
+  const beta = r > 0 && ev[r] > ev[0] ? 5 / (T * (ev[r] - ev[0])) : 0;
+  const alpha = 1 / T - beta * ev[0];
+  return Float64Array.from(ev, (w) => alpha + beta * w);
+}
+// the colour scale of the struck field: its starting peak, so the colours fade with it
+function fieldScale() { return state.tap ? state.tap.peak : ampValue(); }
+function insideSolvedDrum(w) {
+  const L = state.sol.loops;
+  if (!L.length || !pointInPolygon(w, L[0])) return false;
+  return !L.slice(1).some((H) => pointInPolygon(w, H));
+}
+async function strike(w) {
+  const sol = state.sol;
+  if (!sol || !state.dyn) return;
+  if (!insideSolvedDrum(w)) return;
+  const { n, k, modes: U, evals: ev, nodes } = sol;
+  let i0 = 0, best = Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = (nodes[2 * i] - w[0]) ** 2 + (nodes[2 * i + 1] - w[1]) ** 2;
+    if (d < best && U[i] !== 0) { best = d; i0 = i; }   // not a boundary node (mode 1 vanishes only there)
+  }
+  const tau = malletTau(ev);
+  const b = new Float64Array(k), nu = Float64Array.from(ev, Math.sqrt);
+  for (let l = 0; l < k; l++) b[l] = Math.exp(-tau * ev[l]) * U[l * n + i0];
+  // scale: the displacement if every mode peaked at once, sum_l (b_l/nu_l) u_l, has peak A
+  const D = new Float64Array(n);
+  for (let l = 0; l < k; l++) { const c = b[l] / nu[l], off = l * n; if (c) for (let i = 0; i < n; i++) D[i] += c * U[off + i]; }
+  let mx = 0;
+  for (let i = 0; i < n; i++) mx = Math.max(mx, Math.abs(D[i]));
+  const A = state.phi4 ? ampValue() : 1;
+  const sc = mx > 0 ? A / mx : 1;
+  for (let l = 0; l < k; l++) b[l] *= sc;
+  const sigma = dampingRates(ev);                                  // per second, for the sound
+  // per second -> per unit of animation time: mode 1 (rate 1/T) then fades over 2.5 T periods
+  const kap = nu[0] / (5 * Math.PI);
+  const damp = Float64Array.from(sigma, (s) => s * kap);
+  const linear = !state.phi4;
+  state.dyn.resetState(new Float64Array(k), b, A, linear ? 0 : lambdaValue(), damp);
+  state.tap = { w, A, linear, peak: 0.8 * A };
+  plane.tapMark = { w, t0: performance.now(), life: Math.min(3, 1.2 * state.ringOut) };
+  state.t = 0;
+  for (const el of $('modeList').children) el.classList.remove('selected');
+  updateModeLabel();
+  updateTime();
+  refreshDisplays();
+  updatePhi4Info();
+  setPlaying(true);
+  // the sound: switched on by the tap itself (a click may start audio)
+  if (!$('sound').checked && DrumSound.supported) {
+    $('sound').checked = true;
+    try { await sound.setEnabled(true); } catch (err) { $('sound').checked = false; }
+  }
+  if (linear && sound.enabled) sound.strike(Array.from(b, (x, l) => x / nu[l]), Array.from(sigma, (s) => 1 / s));
+}
+$('mallet').oninput = (e) => {
+  state.mallet = parseFloat(e.target.value);
+  $('malletVal').textContent = state.mallet < 0.3 ? 'soft' : state.mallet < 0.7 ? 'medium' : 'hard';
+};
+$('ringOut').oninput = (e) => {
+  state.ringOut = Math.exp(parseFloat(e.target.value));
+  $('ringOutVal').textContent = `${state.ringOut < 1 ? state.ringOut.toFixed(2) : state.ringOut.toFixed(1)} s`;
+};
+
+// ------------------------------------------------------------------ steps
+// The page is three steps, each with only its own controls: Draw (the drum), Play (the
+// modes, with the bar at the bottom) and Rebuild (the reconstruction and its inset).
+// Play and Rebuild need the modes; going back to Draw edits the drum, which discards them.
+function setStep(s) {
+  if (s !== 'draw' && !state.sol) return;
+  if (s === 'draw' && state.locked) { $('btnEdit').onclick(); return; }   // it comes back here unlocked
+  state.step = s;
+  document.body.dataset.step = s;
+  for (const b of document.querySelectorAll('#steps .step')) {
+    b.classList.toggle('active', b.dataset.step === s);
+    b.setAttribute('aria-current', b.dataset.step === s ? 'step' : 'false');
+  }
+  for (const el of document.querySelectorAll('[data-step-body]')) el.classList.toggle('hidden', el.dataset.stepBody !== s);
+  if (s !== 'play') setPlaying(false);
+  closeMenus();
+  plane.dirty = true;
+  keepDrumClear();
+}
+// The cards over the canvas must not hide the drum: the bar at the bottom in Play (taller
+// with Nonlinear open), the inset at the bottom right in Rebuild. If one would cover it,
+// the drum is fitted into the space left free.
+function keepDrumClear() {
+  if (state.view3d || !state.sol) return;
+  const card = state.step === 'play' ? $('player') : state.step === 'recon' ? $('inset') : null;
+  if (!card) return;
+  const r = card.getBoundingClientRect();
+  if (!r.width) return;
+  const bb = bbox(state.sol.polygon);
+  const [sx0, sy0] = plane.toScreen(bb.xmin, bb.ymax), [sx1, sy1] = plane.toScreen(bb.xmax, bb.ymin);
+  const covered = sy1 > r.top - 8 && sx1 > r.left - 8 && sx0 < r.right + 8;
+  if (!covered) return;
+  if (state.step === 'play') plane.padBottom = window.innerHeight - r.top + 14;
+  else plane.padRight = window.innerWidth - r.left + 14;
+  plane.fitTo(state.sol.polygon, 0.62);
+  plane.padRight = 0; plane.padBottom = 0;
+}
+function refreshSteps() {
+  const solved = !!state.sol;
+  for (const b of document.querySelectorAll('#steps .step')) {
+    const need = b.dataset.step !== 'draw';
+    b.disabled = state.busy || (need && !solved);
+    b.title = need && !solved ? 'Compute the modes first'
+      : b.dataset.step === 'draw' ? (state.locked ? 'Edit the drum (the modes are computed again afterwards)' : 'Draw the drum')
+      : b.dataset.step === 'play' ? 'Watch and hear the modes' : 'Rebuild the drum from its sound';
+  }
+}
+for (const b of document.querySelectorAll('#steps .step')) b.onclick = () => setStep(b.dataset.step);
+
+// The example drums of the current mode, as small pictures. A click selects the entry
+// of the hidden preset list, so the page logic is the same as for the list.
+const PRESET_SOURCE = { polygon: 'preset', freeform: 'ffPreset', formula: 'fxPreset' };
+function presetLoops(mode, key) {
+  try {
+    if (mode === 'polygon') return [PRESETS[key]];
+    if (mode === 'freeform') return key === 'polygon' ? null : domainSpec(FREEFORM_PRESETS[key]()).loops;
+    const s = sampleFormula(compileFormula(FORMULA_PRESETS[key]));
+    return s && s.pts ? [s.pts] : null;
+  } catch (err) { return null; }
+}
+function loopsPath(loops, size = 36, pad = 2) {
+  const all = loops.flat();
+  const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sc = (size - 2 * pad) / Math.max(x1 - x0, y1 - y0, 1e-9);
+  const ox = (size - sc * (x1 - x0)) / 2, oy = (size - sc * (y1 - y0)) / 2;
+  return loops.map((L) => {
+    const step = Math.max(1, Math.floor(L.length / 200));       // a few hundred points are plenty at this size
+    const pts = L.filter((_, i) => i % step === 0);
+    return 'M' + pts.map((p) => `${(ox + sc * (p[0] - x0)).toFixed(2)},${(oy + sc * (y1 - p[1])).toFixed(2)}`).join('L') + 'Z';
+  }).join('');
+}
+function buildPresetGrid() {
+  const grid = $('presetGrid'), sel = $(PRESET_SOURCE[state.mode]);
+  grid.innerHTML = '';
+  for (const opt of sel.options) {
+    if (!opt.value) continue;
+    const b = document.createElement('button');
+    b.className = 'preset-btn';
+    b.title = opt.textContent;
+    b.setAttribute('aria-label', opt.textContent);
+    const loops = presetLoops(state.mode, opt.value);
+    if (loops) b.innerHTML = `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="${loopsPath(loops)}"/></svg>`;
+    else { b.classList.add('text'); b.textContent = state.mode === 'freeform' && opt.value === 'polygon' ? 'from Polygon' : opt.textContent; }
+    b.onclick = () => { sel.value = opt.value; sel.dispatchEvent(new Event('change')); };
+    grid.appendChild(b);
+  }
+  refreshButtons();
+}
+
+// The two menus of the bottom bar: Display (a pop-up) and Nonlinear (opens below).
+function closeMenus() {
+  $('displayPop').classList.add('hidden');
+  $('btnDisplay').setAttribute('aria-expanded', 'false');
+}
+$('btnDisplay').onclick = (e) => {
+  e.stopPropagation();
+  const open = $('displayPop').classList.contains('hidden');
+  $('displayPop').classList.toggle('hidden', !open);
+  $('btnDisplay').setAttribute('aria-expanded', String(open));
+};
+$('displayPop').addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', closeMenus);
+$('btnNonlinear').onclick = () => {
+  const open = $('nlPanel').classList.contains('hidden');
+  $('nlPanel').classList.toggle('hidden', !open);
+  $('btnNonlinear').setAttribute('aria-expanded', String(open));
+  keepDrumClear();
+};
+
 // --------------------------------------------------------------- keyboard
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeMenus();
+});
 window.addEventListener('keydown', (e) => {
   const tag = (e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
@@ -1440,7 +1731,7 @@ window.addEventListener('keydown', (e) => {
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (state.modeData && (e.key === 'ArrowDown' || e.key === 'ArrowRight')) { e.preventDefault(); selectMode(state.modeData.j + 1); }
   else if (state.modeData && (e.key === 'ArrowUp' || e.key === 'ArrowLeft')) { e.preventDefault(); selectMode(state.modeData.j - 1); }
-  else if (state.modeData && e.key === ' ') { e.preventDefault(); setPlaying(!state.playing); }
+  else if (state.modeData && state.step === 'play' && e.key === ' ') { e.preventDefault(); setPlaying(!state.playing); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && !state.locked && plane.hover && plane.hover.type === 'vertex') {
     e.preventDefault(); app.deleteVertex(plane.hover.index, plane.hover.loop || 0); plane.hover = null;
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && !state.locked && plane.editor && plane.hover && plane.hover.type === 'handle') {
@@ -1450,6 +1741,7 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('resize', () => {
   if (!helpWin.classList.contains('hidden')) clampHelp();
+  plane.padLeft = panelRight();
   plane.resize();
   if (!$('graph').classList.contains('hidden')) layoutGraph();
   if (scene3d) scene3d.resize(window.innerWidth, window.innerHeight);
@@ -1464,7 +1756,7 @@ function frame(now) {
   if (state.playing && state.modeData) {
     const dts = dt * baseRate() * state.speed;
     state.t += dts;
-    if (state.phi4 && state.dyn) {
+    if ((state.phi4 || state.tap) && state.dyn) {
       state.dyn.seek(state.t);
       if (state.dyn.escaped && state.t > state.dyn.t) { clampToEscape(); updatePhi4Info(); }
       else if (++infoTick % 6 === 0) updatePhi4Info();
@@ -1472,8 +1764,10 @@ function frame(now) {
     updateTime();
     refreshDisplays();
   }
-  sound.update({ playing: state.playing, j: state.modeData ? state.modeData.j : null,
-                 dyn: state.phi4 ? state.dyn : null });
+  // a linear strike is heard from its own one-shot buffer (sound.strike), so the mode
+  // voices are silent then; a nonlinear one follows the damped dynamics
+  sound.update({ playing: state.playing, j: state.modeData && !(state.tap && state.tap.linear) ? state.modeData.j : null,
+                 dyn: state.phi4 ? state.dyn : null, decaying: !!state.tap });
   if (state.reconAnim) stepAlignAnimation(now);
   // an error while drawing must not stop the loop (the page would freeze); it is logged once
   try {
@@ -1491,8 +1785,10 @@ state.undo = state.hist.polygon.undo;
 state.redo = state.hist.polygon.redo;
 compileFx();
 updateBrushLabel(fxGraph.width);
+buildPresetGrid();
 onPolygonChanged();
 updateTime();
+updateLambdaLabel();
 requestAnimationFrame(frame);
 
 // for debugging and automated tests

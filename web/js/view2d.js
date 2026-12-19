@@ -79,9 +79,14 @@ export class Plane2D {
       ymin = Math.min(ymin, y); ymax = Math.max(ymax, y);
     }
     const w = Math.max(xmax - xmin, 1e-9), h = Math.max(ymax - ymin, 1e-9);
-    this.view.cx = (xmin + xmax) / 2;
-    this.view.cy = (ymin + ymax) / 2;
-    this.view.scale = Math.min(this.W * fill / w, this.H * fill / h);
+    // fit into the part of the canvas between the side panel (padLeft px) and whatever
+    // covers the right side (padRight px), centred there
+    const padL = Math.min(this.padLeft || 0, 0.6 * this.W);
+    const padR = Math.min(this.padRight || 0, 0.8 * this.W - padL);
+    const padB = Math.min(this.padBottom || 0, 0.6 * this.H);      // a bar along the bottom
+    this.view.scale = Math.min((this.W - padL - padR) * fill / w, (this.H - padB) * fill / h);
+    this.view.cx = (xmin + xmax) / 2 - (padL - padR) / 2 / this.view.scale;
+    this.view.cy = (ymin + ymax) / 2 - padB / 2 / this.view.scale;
     this.fieldCache = null;
     this.dirty = true;
   }
@@ -189,6 +194,13 @@ export class Plane2D {
     const s = this._local(e);
     this.canvas.setPointerCapture(e.pointerId);
     const base = { startS: s, startView: { ...this.view }, button: e.button, moved: false };
+    // Freeform, "Draw by hand": the drag traces a new outline
+    if (e.button === 0 && this._editable() && this.editor && this.app.state.freehand) {
+      this.drag = { ...base, type: 'freehand', pts: [this.toWorld(...s)] };
+      this.freehand = this.drag.pts;
+      this.dirty = true;
+      return;
+    }
     if (e.button === 0 && this._editable() && this.editor) {
       const d = this.editor.onDown(s, e);
       if (d) { this.drag = { ...base, ...d, editor: true }; return; }
@@ -217,6 +229,13 @@ export class Plane2D {
     }
     const dist = Math.hypot(s[0] - d.startS[0], s[1] - d.startS[1]);
     if (dist > CLICK_SLOP_PX) d.moved = true;
+
+    if (d.type === 'freehand') {                 // a point every 2 px of pointer travel
+      const last = this.toScreen(...d.pts[d.pts.length - 1]);
+      if (Math.hypot(s[0] - last[0], s[1] - last[1]) >= 2) d.pts.push(this.toWorld(...s));
+      this.dirty = true;
+      return;
+    }
 
     if (d.editor) {
       this.editor.onMove(d, s, e);
@@ -271,7 +290,8 @@ export class Plane2D {
   }
 
   _cursor() {
-    if (!this._editable()) return 'default';
+    if (!this._editable()) return this.app.state.locked && this.app.state.step === 'play' ? 'pointer' : 'default';
+    if (this.editor && this.app.state.freehand) return 'crosshair';
     if (this.editor) return this.editor.cursor(this.hover);
     return this.hover ? (this.hover.type === 'vertex' ? 'grab' : 'pointer') : 'crosshair';
   }
@@ -282,11 +302,23 @@ export class Plane2D {
     if (!d) return;
     const s = this._local(e);
     const app = this.app;
+    if (d.type === 'freehand') {
+      this.freehand = null;
+      this.dirty = true;
+      d.pts.push(this.toWorld(...s));
+      app.finishFreehand(d.pts);
+      return;
+    }
     if (d.editor) {
       this.editor.onUp(d, s, e);
       this.hover = this._editable() ? this._hitTest(s) : null;
       this.canvas.style.cursor = this._cursor();
       this.dirty = true;
+      return;
+    }
+    // a click on the solved drum strikes it (Play step)
+    if (d.type === 'maybe-click' && !d.moved && d.button === 0 && app.state.locked && !app.state.busy && app.onPlaneTap) {
+      app.onPlaneTap(this.toWorld(...s));
       return;
     }
     const isClick = !d.moved && d.button === 0 && this._editable() &&
@@ -381,6 +413,32 @@ export class Plane2D {
     if (this.recon) this._drawRecon();
     this._drawLabels(steps);
     this._drawOverlay();
+    if (this.freehand) this._drawStroke(this.freehand);
+    if (this.tapMark) this._drawTapMark(this.tapMark);
+  }
+
+  // the outline being drawn by hand, and (dashed) the straight edge that will close it
+  _drawStroke(pts) {
+    if (pts.length < 2) return;
+    const ctx = this.ctx;
+    ctx.beginPath();
+    pts.forEach((p, i) => { const q = this.toScreen(...p); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+    ctx.strokeStyle = C.aqua; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+    const a = this.toScreen(...pts[pts.length - 1]), b = this.toScreen(...pts[0]);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+    ctx.setLineDash([5, 5]); ctx.strokeStyle = rgba(C.aqua, 0.6); ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  // where the drum was struck: a ring that fades with the sound
+  _drawTapMark(m) {
+    const q = this.toScreen(...m.w);
+    const age = (performance.now() - m.t0) / 1000;
+    const a = Math.max(0, 1 - age / m.life);
+    if (a <= 0) { this.tapMark = null; return; }
+    const ctx = this.ctx;
+    ctx.beginPath(); ctx.arc(q[0], q[1], 7 + 10 * (1 - a), 0, 2 * Math.PI);
+    ctx.strokeStyle = rgba(C.white, 0.8 * a); ctx.lineWidth = 2; ctx.stroke();
+    this.dirty = true;
   }
 
   _drawGrid({ major, minor }) {

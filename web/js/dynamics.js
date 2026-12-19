@@ -44,16 +44,34 @@ export class PhiPDynamics {
     this.phiMax = 0;
   }
 
-  // phi(x, 0) = amp * u_j(x) / max|u_j|,  phi_t(x, 0) = 0
+  // phi(x, 0) = amp * u_j(x) / max|u_j|,  phi_t(x, 0) = 0: one mode, undamped (it rings on,
+  // as if driven)
   reset(j, amp, lambda) {
-    this.lambda = lambda;
     this.a.fill(0); this.b.fill(0);
     this.a[j] = amp / this.sol.umax[j];
+    this.damp = null;
+    this._start(amp, lambda);
+  }
+
+  // Any initial state: coefficients a (displacement) and b (velocity), peak amplitude about
+  // amp, and damping rates damp[l] (per unit of time; null for none). Each mode then obeys
+  //   a_l'' + 2 damp_l a_l' + omega_l a_l + (interaction) = 0,
+  // with 2 damp_l = alpha + beta omega_l for Rayleigh damping C = alpha M + beta K.
+  resetState(a, b, amp, lambda, damp = null) {
+    this.a.set(a); this.b.set(b);
+    this.damp = damp;
+    this._start(amp, lambda);
+  }
+
+  _start(amp, lambda) {
+    this.lambda = lambda;
     this.t = 0;
     this.escaped = null;
     this.amp0 = amp;
     this._force();
-    this.E0 = this.energy().total;
+    const E = this.energy();
+    this.E0 = E.total;
+    this.Eq0 = E.quadratic;            // the sound of a damped run is scaled by this
     // Fixed step: resolves the fastest mode and the local nonlinear frequency, the
     // square root of V''(phi) = lambda/2 phi^2 (p = 4) or lambda |phi| (p = 3), with
     // |phi| allowed to grow to 1.5 times its initial peak.
@@ -152,12 +170,22 @@ export class PhiPDynamics {
 
   _step(dt) {
     const { k, a, b, f, nu } = this;
+    const damp = this.damp;
     for (let l = 0; l < k; l++) b[l] -= 0.5 * dt * f[l];
     for (let l = 0; l < k; l++) {
-      const c = Math.cos(nu[l] * dt), s = Math.sin(nu[l] * dt);
       const al = a[l], bl = b[l];
-      a[l] = al * c + bl * s / nu[l];
-      b[l] = -al * nu[l] * s + bl * c;
+      const sg = damp ? Math.min(damp[l], 0.999 * nu[l]) : 0;
+      if (!sg) {
+        const c = Math.cos(nu[l] * dt), s = Math.sin(nu[l] * dt);
+        a[l] = al * c + bl * s / nu[l];
+        b[l] = -al * nu[l] * s + bl * c;
+      } else {
+        // the damped oscillator a'' + 2 sg a' + nu^2 a = 0, solved exactly over dt
+        const nd = Math.sqrt(nu[l] * nu[l] - sg * sg), e = Math.exp(-sg * dt);
+        const c = Math.cos(nd * dt), s = Math.sin(nd * dt);
+        a[l] = e * (al * c + (bl + sg * al) * s / nd);
+        b[l] = e * (bl * c - (nu[l] * nu[l] * al + sg * bl) * s / nd);
+      }
     }
     this._force();
     for (let l = 0; l < k; l++) b[l] -= 0.5 * dt * f[l];

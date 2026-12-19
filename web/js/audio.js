@@ -89,21 +89,78 @@ export class DrumSound {
       lim.threshold.value = -6; lim.knee.value = 6; lim.ratio.value = 12;
       lim.attack.value = 0.003; lim.release.value = 0.25;
       this.master.connect(lim).connect(this.ctx.destination);
+      this.limiter = lim;
       if (this.pitch) this._build();
     }
     this.enabled = on;
+    if (!on) this.stopStrikes();
     if (this.ctx) {
       if (on && this.ctx.state === 'suspended') await this.ctx.resume();
       this._master();
     }
   }
 
-  setVolume(v) { this.volume = v; this._master(); }
+  setVolume(v) { this.volume = v; this._master(); if (this.shotGain) this.shotGain.gain.value = 0.5 * v; }
+
+  // A strike of the linear drum, heard at its true speed: mode l rings at its pitch with
+  // amplitude amps[l] and dies away as exp(-t / taus[l]) (seconds). It is rendered once into
+  // a buffer and played on its own, so it sounds whether or not the animation runs, and
+  // strikes overlap like real ones.
+  strike(amps, taus) {
+    if (!this.ctx || !this.enabled || !this.pitch) return;
+    const ctx = this.ctx, sr = ctx.sampleRate, freqs = this.pitch.freqs;
+    if (!this.shotGain) {
+      this.shotGain = ctx.createGain();
+      this.shotGain.gain.value = 0.5 * this.volume;
+      this.shotGain.connect(this.limiter);           // the same limiter as the modes
+    }
+    const n = Math.min(amps.length, freqs.length);
+    let tmax = 0;
+    const live = [];
+    for (let l = 0; l < n; l++) {
+      if (freqs[l] > F_TOP || !(Math.abs(amps[l]) > 1e-4)) continue;
+      live.push(l);
+      tmax = Math.max(tmax, taus[l]);
+    }
+    if (!live.length) return;
+    const len = Math.min(Math.ceil(sr * Math.min(12, 5 * tmax)), sr * 12);
+    const buf = ctx.createBuffer(1, len, sr), y = buf.getChannelData(0);
+    for (const l of live) {
+      // the sine by rotation, the decay by a constant factor per sample
+      const w = 2 * Math.PI * freqs[l] / sr, cw = Math.cos(w), sw = Math.sin(w), r = Math.exp(-1 / (sr * taus[l]));
+      let c = 1, s = 0, g = amps[l];
+      const end = Math.min(len, Math.ceil(sr * 7 * taus[l]));
+      for (let i = 0; i < end; i++) {
+        y[i] += g * s;
+        const c2 = c * cw - s * sw; s = s * cw + c * sw; c = c2;
+        g *= r;
+      }
+    }
+    // the contact of the mallet: a 1.5 ms rise; then the peak scaled to 0.9
+    const rise = Math.floor(0.0015 * sr);
+    let peak = 0;
+    for (let i = 0; i < len; i++) { if (i < rise) y[i] *= i / rise; peak = Math.max(peak, Math.abs(y[i])); }
+    if (peak > 0) for (let i = 0; i < len; i++) y[i] *= 0.9 / peak;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.shotGain);
+    src.start();
+    this.shots = (this.shots || []).filter((x) => x.end > ctx.currentTime);
+    this.shots.push({ src, end: ctx.currentTime + len / sr });
+    while (this.shots.length > 6) { const old = this.shots.shift(); try { old.src.stop(); } catch (e) { /* done */ } }
+  }
+
+  // stop the strikes still ringing (a new drum, or the sound switched off)
+  stopStrikes() {
+    for (const x of this.shots || []) { try { x.src.stop(); } catch (e) { /* done */ } }
+    this.shots = [];
+  }
 
   // The drum's eigenvalues (null: no drum). Returns the pitch (pitchOf) or null.
   setDrum(evals) {
     this.pitch = evals && evals.length ? pitchOf(evals) : null;
     this.prev = null;
+    this.stopStrikes();
     if (this.ctx) this._build();
     return this.pitch;
   }
@@ -133,10 +190,11 @@ export class DrumSound {
     this.master.gain.setTargetAtTime(on ? 0.3 * this.volume : 0, this.ctx.currentTime, on ? 0.02 : 0.05);
   }
 
-  // Once per animation frame. s: { playing, j (the selected mode), dyn (PhiPDynamics or
-  // null when the interaction is off) }.
+  // Once per animation frame. s: { playing, j (the selected mode; null: no mode sounds),
+  // dyn (PhiPDynamics or null when the interaction is off), decaying (a damped run, a
+  // strike: its loudness follows its energy relative to the start, so it fades) }.
   update(s) {
-    const sounding = !!(s.playing && this.pitch && this.voices.length && s.j != null);
+    const sounding = !!(s.playing && this.pitch && this.voices.length && (s.j != null || s.dyn));
     if (sounding !== this.sounding) { this.sounding = sounding; this._master(); }
     if (!this.ctx || !this.enabled || !sounding) { this.prev = null; return; }
     const now = this.ctx.currentTime, V = this.voices, n = V.length;
@@ -154,6 +212,7 @@ export class DrumSound {
     const E = new Float64Array(k);
     for (let l = 0; l < k; l++) { E[l] = 0.5 * (b[l] * b[l] + nu[l] * nu[l] * a[l] * a[l]); tot += E[l]; }
     if (!(tot > 0)) tot = 1;
+    if (s.decaying && d.Eq0 > 0) tot = d.Eq0;
     // phases, and the frequency shift since the last frame
     const th = new Float64Array(k);
     for (let l = 0; l < k; l++) th[l] = Math.atan2(-b[l] / nu[l], a[l]);

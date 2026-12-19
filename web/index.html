@@ -15,41 +15,89 @@
     }
   </script>
 </head>
-<body>
+<body data-step="draw">
   <div id="stage">
     <canvas id="plane"></canvas>
     <canvas id="graph" class="hidden"></canvas>
     <div id="three" class="hidden"></div>
   </div>
 
-  <!-- left: the drum and the solver controls -->
+  <!-- the one side panel: three steps, Draw -> Play -> Rebuild; each shows only its own controls -->
   <aside id="panel" class="card">
     <header class="panel-head">
       <div class="title">Kac's Drum</div>
-      <button id="btnHelp" class="pill" title="Open the instructions" aria-controls="helpWin" aria-expanded="false">How to use</button>
+      <div class="head-btns">
+        <div class="seg seg-view" role="tablist" aria-label="View">
+          <button id="btn2d" class="seg-btn active" role="tab" title="View from above">2D</button>
+          <button id="btn3d" class="seg-btn" role="tab" title="View in 3D">3D</button>
+        </div>
+        <button id="btnHelp" class="pill" title="How to use the page" aria-controls="helpWin" aria-expanded="false">Help</button>
+      </div>
     </header>
 
-    <div class="seg" role="tablist" aria-label="View">
-      <button id="btn2d" class="seg-btn active" role="tab">2D</button>
-      <button id="btn3d" class="seg-btn" role="tab">3D</button>
-    </div>
+    <nav id="steps" class="steps" aria-label="Steps">
+      <button class="step active" data-step="draw" title="Draw the drum"><span class="num">1</span>Draw</button>
+      <button class="step" data-step="play" disabled title="Compute the modes first"><span class="num">2</span>Play</button>
+      <button class="step" data-step="recon" disabled title="Compute the modes first"><span class="num">3</span>Rebuild</button>
+    </nav>
 
-    <section>
-      <div class="section-title">Set drum</div>
-      <div id="modeSeg" class="seg seg-mode" role="tablist" aria-label="How the drum is set">
-        <button class="seg-btn active" data-mode="polygon" role="tab" title="Click to place the vertices of a polygon">Polygon</button>
-        <button class="seg-btn" data-mode="freeform" role="tab" title="Deform a disk with the mouse: smooth curves, corners and holes">Freeform</button>
-        <button class="seg-btn" data-mode="formula" role="tab" title="Type the radius r = f(x) as a function of the angle x">Formula</button>
+    <!-- step 1: draw the drum -->
+    <section class="step-body" data-step-body="draw">
+      <div id="modeSeg" class="seg seg-mode" role="tablist" aria-label="How the drum is drawn">
+        <button class="seg-btn active" data-mode="polygon" role="tab" title="Click to place the corners of a polygon">Polygon</button>
+        <button class="seg-btn" data-mode="freeform" role="tab" title="Bend a disk with the mouse: smooth curves, corners and holes">Freeform</button>
+        <button class="seg-btn" data-mode="formula" role="tab" title="Give the radius r = f(x) at each angle x">Formula</button>
       </div>
+
+      <div class="sub-title">Start from</div>
+      <div id="presetGrid" class="preset-grid" aria-label="Example drums"></div>
+      <button id="btnFreehand" class="wide freehand-btn hidden" data-for-mode="freeform" aria-pressed="false"
+              title="Drag on the canvas to draw the outline by hand; if the ends do not meet, a straight edge joins them">✎ Draw by hand</button>
+      <!-- the preset lists behind the thumbnails (the page logic reads these) -->
+      <div class="hidden">
+        <select id="preset">
+          <option value="">Presets…</option>
+          <option value="square">Square</option>
+          <option value="rect">Rectangle 2 × 1</option>
+          <option value="L">L-shape</option>
+          <option value="tri">Triangle</option>
+          <option value="hex">Hexagon</option>
+          <option value="star">Star</option>
+        </select>
+        <select id="ffPreset">
+          <option value="">Presets…</option>
+          <option value="disk">Disk</option>
+          <option value="ellipse">Oval</option>
+          <option value="stadium">Stadium</option>
+          <option value="halfdisk">Half disk</option>
+          <option value="annulus">Ring</option>
+          <option value="holes">Disk with two holes</option>
+          <option value="polygon">The polygon from Polygon mode</option>
+        </select>
+        <select id="fxPreset">
+          <option value="">Presets…</option>
+          <option value="disk">Disk: 1</option>
+          <option value="ellipse">Ellipse</option>
+          <option value="flower">Flower: 1 + 0.3cos(5x)</option>
+          <option value="limacon">Limaçon: 1 + 0.6cos(x)</option>
+          <option value="hexagon">Hexagon</option>
+          <option value="square">Square</option>
+          <option value="halves">Two radii</option>
+          <option value="petals">Five petals</option>
+          <option value="bumped">A bump and a spike</option>
+        </select>
+      </div>
+
       <div class="fx-box hidden" data-for-mode="formula">
         <div id="fxKindSeg" class="seg seg-kind" role="tablist" aria-label="How f is given">
           <button class="seg-btn active" data-kind="text" role="tab" title="Type f(x) as a formula">Type f(x)</button>
-          <button class="seg-btn" data-kind="fourier" role="tab" title="Set f by its Fourier coefficients with sliders">Fourier</button>
+          <button class="seg-btn" data-kind="fourier" role="tab" title="Shape the drum with sliders, one per wobble (its Fourier coefficients)">Sliders</button>
         </div>
         <div id="fourierBox" class="fourier-box hidden">
-          <div class="fourier-eq">f(x) = a₀ + Σ<sub>n=1</sub><sup>N</sup> A<sub>n</sub> cos(n(x − φ<sub>n</sub>))</div>
+          <div class="fourier-eq" title="f(x) = a₀ + Σ Aₙ cos(n(x − φₙ)), n = 1 … N: a₀ is the mean radius, Aₙ the strength of the n-lobed wobble, φₙ turns it">
+            radius = mean + wobbles <span class="info">ⓘ</span></div>
           <div class="fourier-head">
-            <label for="fourierN">Terms N</label>
+            <label for="fourierN">Wobbles</label>
             <input id="fourierN" type="number" min="1" max="24" step="1" value="6"
                    title="How many Fourier terms (n = 1 … N) have sliders">
           </div>
@@ -63,72 +111,110 @@
         <div id="fxWarn" class="small warn fx-warn hidden"></div>
         <div id="fxBrush" class="small muted fx-brush"></div>
       </div>
-      <div class="row">
+
+      <div class="row tools">
         <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
         <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
         <button id="btnClear">Clear</button>
       </div>
-      <div class="row" data-for-mode="polygon freeform">
-        <label class="check"><input type="checkbox" id="snap"> Snap to grid</label>
+      <div id="polyInfo" class="muted small">No corners yet.</div>
+
+      <details class="adv">
+        <summary>Advanced</summary>
+        <div class="row" data-for-mode="polygon freeform">
+          <label class="check"><input type="checkbox" id="snap"> Snap to grid</label>
+        </div>
+        <div class="row field">
+          <label for="nModes" title="How many vibration patterns (eigenmodes) to compute">Modes</label>
+          <input id="nModes" type="number" min="1" max="400" value="40">
+        </div>
+        <div class="row field">
+          <label for="meshRes" title="How finely the drum is divided into triangles for the computation">Mesh</label>
+          <select id="meshRes">
+            <option value="1500">Coarse (~1.5k nodes)</option>
+            <option value="4000" selected>Medium (~4k nodes)</option>
+            <option value="10000">Fine (~10k nodes)</option>
+            <option value="25000">Very fine (~25k nodes)</option>
+          </select>
+        </div>
+      </details>
+
+      <div class="step-foot">
+        <button id="btnContinue" class="primary wide" disabled title="Work out how this drum can vibrate (its eigenmodes)">Compute modes</button>
+        <button id="btnEdit" class="hidden">Edit</button>
+        <div id="engineInfo" class="muted small engine-info">Solver: checking…</div>
       </div>
-      <div class="row hidden" data-for-mode="freeform">
-        <select id="ffPreset" title="Load a preset drum">
-          <option value="">Presets…</option>
-          <option value="disk">Unit disk</option>
-          <option value="ellipse">Oval (2 × 1)</option>
-          <option value="stadium">Stadium</option>
-          <option value="halfdisk">Half disk</option>
-          <option value="annulus">Annulus</option>
-          <option value="holes">Disk with two holes</option>
-          <option value="polygon">The polygon from Polygon mode</option>
-        </select>
-      </div>
-      <div class="row hidden" data-for-mode="formula">
-        <select id="fxPreset" title="Load a preset formula">
-          <option value="">Presets…</option>
-          <option value="disk">Unit disk: 1</option>
-          <option value="ellipse">Ellipse (2 × 1)</option>
-          <option value="flower">Flower: 1 + 0.3cos(5x)</option>
-          <option value="limacon">Limaçon: 1 + 0.6cos(x)</option>
-          <option value="hexagon">Regular hexagon (mod)</option>
-          <option value="square">Square (max, |…|)</option>
-          <option value="halves">Two radii (piecewise)</option>
-          <option value="petals">Five petals (|…|)</option>
-          <option value="bumped">A bump and a spike</option>
-        </select>
-      </div>
-      <div class="row" data-for-mode="polygon">
-        <select id="preset" title="Load a preset polygon">
-          <option value="">Presets…</option>
-          <option value="square">Unit square</option>
-          <option value="rect">Rectangle 2 × 1</option>
-          <option value="L">L-shape</option>
-          <option value="tri">Equilateral triangle</option>
-          <option value="hex">Regular hexagon</option>
-          <option value="star">Five-pointed star</option>
-        </select>
-      </div>
-      <div id="polyInfo" class="muted small">No vertices yet.</div>
     </section>
 
-    <section>
-      <div class="section-title">Solve Dirichlet problem</div>
-      <div class="row field">
-        <label for="nModes">Modes</label>
-        <input id="nModes" type="number" min="1" max="400" value="40">
+    <!-- step 2: the modes, played by the bar at the bottom -->
+    <section class="step-body hidden" data-step-body="play">
+      <div id="modes" class="hidden">
+        <div class="modes-head">
+          <div class="sub-title">Modes
+            <span class="info" title="Each mode is a pattern the drum can vibrate in, with its own pitch: −Δu = ωu inside the drum, u = 0 on its edge. Its frequency is proportional to √ω.">ⓘ</span></div>
+          <div id="solveInfo" class="muted small"></div>
+          <div class="muted small play-hint">Pick a mode and press ▶ to watch it ring on, or <b>tap the drum</b> to strike it and
+            hear it fade. Switch on Sound to hear the modes.</div>
+        </div>
+        <div id="modeList" tabindex="0"></div>
       </div>
-      <div class="row field">
-        <label for="meshRes">Mesh</label>
-        <select id="meshRes">
-          <option value="1500">Coarse (~1.5k nodes)</option>
-          <option value="4000" selected>Medium (~4k nodes)</option>
-          <option value="10000">Fine (~10k nodes)</option>
-          <option value="25000">Very fine (~25k nodes)</option>
-        </select>
+    </section>
+
+    <!-- step 3: rebuild the drum from its sound -->
+    <section class="step-body hidden" data-step-body="recon">
+      <div id="reconBox">
+        <p class="lead">Rebuild the drum from its sound alone: its pitches and how its modes push on one another when the drum is
+          nonlinear. <span id="reconIntro" class="info">ⓘ</span></p>
+        <button id="btnRecon" class="primary wide" title="Rebuild the shape of the drum from (ω, Λ) alone">Rebuild the drum</button>
+        <div id="reconSummary" class="small recon-summary"></div>
+        <details id="reconDetails" class="adv hidden">
+          <summary>Details</summary>
+          <div id="reconInfo" class="small muted recon-info"></div>
+        </details>
+        <details class="adv">
+          <summary>Advanced</summary>
+          <div class="row field">
+            <label for="nLambda">Modes</label>
+            <input id="nLambda" type="number" min="10" max="200" step="1" value="60"
+                   title="Number N of modes whose eigenvalues and vertex Λ_ijkl (i,j,k,l ≤ N) are used">
+          </div>
+          <div class="small muted fit-hint">how many modes to listen to: 10 to 200</div>
+          <div id="nLambdaWarn" class="small warn n-warn hidden">⚠ N ≥ 80 is slow in the browser: forming Λ_ijkl and reconstructing can take 1–2 minutes.</div>
+          <div class="row field">
+            <label title="Which nonlinearity the data come from">Data</label>
+            <div id="reconPowerSeg" class="seg seg-power" role="tablist" aria-label="Interaction used by the reconstruction">
+              <button class="seg-btn" data-p="3" role="tab" title="φ³: the vertex Λ_ijk = λ∫u_i u_j u_k">φ³</button>
+              <button class="seg-btn active" data-p="4" role="tab" title="φ⁴: the vertex Λ_ijkl = λ∫u_i u_j u_k u_l">φ⁴</button>
+            </div>
+          </div>
+          <div id="reconLambdaNote" class="small muted fit-hint"></div>
+          <div id="reconToggles" class="row hidden">
+            <label class="check"><input type="checkbox" id="showRecon" checked> Edge</label>
+            <label class="check"><input type="checkbox" id="showPoints" checked> Points</label>
+            <label class="check"><input type="checkbox" id="showDisks"> Disks</label>
+            <label class="check"><input type="checkbox" id="showInset" checked> Inset</label>
+          </div>
+          <div id="fitBox" class="hidden">
+            <div class="sub-title fit-title">Best-fit polygon</div>
+            <div class="small muted fit-note">Assume the drum is a polygon and fit its corners to the same data.</div>
+            <div id="fitWarn" class="small warn n-warn hidden">⚠ The fit can take several minutes in the browser. It is much faster when run locally with Python (python serve.py).</div>
+            <div class="row field">
+              <label for="fitMode">Corners</label>
+              <select id="fitMode" title="Number of corners: chosen from the data, or fixed as an explicit assumption">
+                <option value="auto" selected>from the data</option>
+                <option value="fixed">assume</option>
+              </select>
+              <input id="fitV" class="fit-v hidden" type="number" min="3" max="30" step="1" value="6" aria-label="Assumed number of corners">
+            </div>
+            <div id="fitVHint" class="small muted fit-hint hidden"></div>
+            <button id="btnFitPoly" class="wide">Fit polygon</button>
+            <div id="fitInfo" class="small muted recon-info"></div>
+            <div id="fitToggles" class="row hidden">
+              <label class="check"><input type="checkbox" id="showFit" checked> Show the fitted polygon</label>
+            </div>
+          </div>
+        </details>
       </div>
-      <button id="btnContinue" class="primary wide" disabled>Continue</button>
-      <button id="btnEdit" class="primary wide hidden">Edit polygon</button>
-      <div id="engineInfo" class="muted small engine-info">Solver: checking…</div>
     </section>
   </aside>
 
@@ -139,167 +225,139 @@
       <button id="helpClose" class="icon-x" title="Close (Esc)">×</button>
     </div>
     <div class="win-body">
-      <div class="help-sub">Polygon</div>
+      <p class="help-intro">Three steps: <b>draw</b> a drum, <b>play</b> its modes (the patterns it can vibrate in, each with its own
+        pitch), and <b>rebuild</b> the drum from its sound alone.</p>
+      <div class="help-sub">1 · Draw: Polygon</div>
       <ul>
-        <li><b>Click</b> to add a vertex; the polygon closes itself.</li>
-        <li><b>Click an edge</b> to insert a vertex on it.</li>
-        <li><b>Drag</b> a vertex or an edge to move it. Moves that would make the boundary cross itself are refused.</li>
-        <li><b>Right-click</b> a vertex to delete it.</li>
-        <li><b>Double-click</b> inside the polygon to make a triangular hole. Holes can be edited like the polygon; right-click a hole's edge to delete the hole.</li>
-        <li><b>Shift-drag</b> the polygon to move the whole drum; <b>shift-drag</b> a hole to move the hole.</li>
+        <li><b>Click</b> to add a corner; the polygon closes itself. <b>Click an edge</b> to put a corner on it.</li>
+        <li><b>Drag</b> a corner or an edge to move it. Moves that would make the edge cross itself are refused.</li>
+        <li><b>Right-click</b> a corner to delete it.</li>
+        <li><b>Double-click</b> inside to make a triangular hole. Holes are edited like the polygon; right-click a hole's edge to delete it.</li>
+        <li><b>Shift-drag</b> the polygon to move the whole drum, or a hole to move the hole.</li>
       </ul>
-      <div class="help-sub">Freeform</div>
+      <div class="help-sub">1 · Draw: Freeform</div>
       <ul>
-        <li>The drum starts as the unit disk. Its boundary is a smooth curve through the handles (rings).</li>
-        <li><b>Drag the boundary</b> anywhere to bend it: a new handle appears there and follows the mouse. <b>Drag a handle</b> to move it.</li>
-        <li><b>Click a point on the boundary</b> to turn it into a corner (diamond). <b>Click a handle</b> to switch it between smooth and corner. The boundary edge between two corners is straight.</li>
-        <li><b>Double-click</b> inside the drum to make a hole. Holes can be edited like the boundary.</li>
-        <li><b>Right-click</b> a handle to delete it, or a hole's boundary to delete the hole.</li>
-        <li><b>Shift-drag</b> the outer boundary to move the whole drum; <b>shift-drag</b> a hole's boundary to move the hole.</li>
+        <li>The drum starts as a disk: a smooth curve through the handles (rings).</li>
+        <li><b>Drag the edge</b> anywhere to bend it: a new handle appears there and follows the mouse. <b>Drag a handle</b> to move it.</li>
+        <li><b>Click the edge</b> to make a corner (diamond). <b>Click a handle</b> to switch it between smooth and corner. Between two corners the edge is straight.</li>
+        <li><b>Double-click</b> inside to make a hole. <b>Right-click</b> a handle to delete it, or a hole's edge to delete the hole.</li>
+        <li><b>✎ Draw by hand</b>, then drag on the canvas to draw a new outline. If the ends do not meet, a straight edge joins them; sharp turns become corners. The outline is then edited like any other (the tool switches itself off).</li>
+        <li><b>Shift-drag</b> the edge to move the whole drum, or a hole to move the hole.</li>
       </ul>
-      <div class="help-sub">Formula</div>
+      <div class="help-sub">1 · Draw: Formula</div>
       <ul>
         <li>Type the radius <i>r = f(x)</i> at each angle <i>x</i> in [0, 2π]. The graph shows f, and the box on the right shows the drum.</li>
         <li>Allowed: + − * / ^, implicit products (2x, 3cos(x)), |…|, pi, e, sin, cos, tan, exp, ln, sqrt, abs, min, max, mod, floor, …, and piecewise definitions as in Desmos: <span class="mono">{x &lt; pi: 1, 0.6}</span>.</li>
-        <li>Every <span class="mono">a·bump(x, c, w)</span> or <span class="mono">a·spike(x, c, w)</span> term of f is shown as a handle on the graph at (c, f(c)): a ring for a bump, a diamond for a spike.</li>
-        <li><b>Drag a handle</b> up and down to change its height, and sideways to move it. The formula updates with it.</li>
-        <li><b>Drag anywhere else on the curve</b> to make a new handle there: a smooth bump (with <b>Shift</b>, a sharp spike, the formula's version of a corner).</li>
-        <li><b>Right-click</b> a handle to remove its term. <b>Scroll</b> over a handle to change that term's width w; scroll anywhere else to set the width of new handles.</li>
-        <li>Kinks and jumps of f become corners of the drum (marked on the graph).</li>
-        <li><b>Fourier</b> sets f instead by its Fourier series, f(x) = a₀ + Σ Aₙ cos(n(x − φₙ)), n = 1 … N, with a slider for each coefficient: a₀ is the mean radius (alone it gives a disk), Aₙ the strength of the n-lobed wobble (A₃ a rounded triangle, A₅ a five-petal flower), and φₙ turns it. Choose how many terms N. The formula box shows the series; switching from a typed formula keeps its first N terms, and switching back without moving a slider brings the typed formula back.</li>
-        <li>In Fourier form you can also <b>drag the curve</b> as with a typed formula: the drag adds a bump made of the N terms, the curve passes through the pointer, and the sliders follow. Scroll sets the bump's width and Shift makes a spike; N terms cannot make a bump narrower than about 2.2/N, so more terms allow finer pushes.</li>
+        <li>Every <span class="mono">a·bump(x, c, w)</span> or <span class="mono">a·spike(x, c, w)</span> term is a handle on the graph at (c, f(c)): a ring for a bump, a diamond for a spike. <b>Drag a handle</b> to change its height and position; <b>right-click</b> it to remove it; <b>scroll</b> over it to change its width.</li>
+        <li><b>Drag anywhere else on the curve</b> to make a new bump there (with <b>Shift</b>, a sharp spike). Kinks and jumps of f become corners of the drum.</li>
+        <li><b>Sliders</b> set f by its Fourier series, f(x) = a₀ + Σ Aₙ cos(n(x − φₙ)), n = 1 … N: a₀ is the mean radius (alone it gives a disk), Aₙ the strength of the n-lobed wobble (A₃ a rounded triangle, A₅ a five-petal flower), and φₙ turns it. You can drag the curve here too; N terms cannot make a bump narrower than about 2.2/N.</li>
       </ul>
-      <div class="help-sub">Everywhere</div>
+      <div class="help-sub">2 · Play</div>
       <ul>
-        <li><b>Drag</b> empty space to pan, <b>scroll</b> to zoom.</li>
-        <li><b>Continue</b> computes the eigenmodes. Pick one from the list on the right; ↑/↓ step through them.</li>
-        <li>In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
-        <li>Switch on the <b>interaction</b> to evolve φₜₜ − Δφ + (λ/6)φ³ = 0 (φ⁴) or φₜₜ − Δφ + (λ/2)φ² = 0 (φ³) from the selected mode, starting at amplitude A; the bars show how energy spreads to other modes. The cubic potential of φ³ is unbounded below, so a large A or λ makes the field escape; the run then stops and says so.</li>
-        <li><b>Sound</b> plays the drum while the animation runs. Every mode is a tone at f = K√ω, the same K for every drum, so a bigger drum sounds lower (mode 1 of the unit disk is at 150 Hz). Each tone is as loud as its mode's share of the energy, and with the interaction its pitch follows the frequency shift, so the drum warbles as energy moves between modes; the speed sets how fast. A drum whose mode 1 would be below 80 Hz, or whose mode 40 would be above 4 kHz, is shifted just enough to stay audible, and the panel says by how much.</li>
-        <li><b>φ³ / φ⁴</b> also chooses the data of the reconstruction: Λ_ijkl, or the cubic vertex Λ_ijk, i, j, k ≤ N. The φ³ data are reconstructed directly: the points are the approximate joint eigenvalues of the matrices (Λ_ijk)_ij (λ &gt; 0 by convention, since φ³ data fix λ only up to sign).</li>
-        <li><b>Reconstruct drum</b> computes Λ_ijkl and rebuilds the boundary from (ω, Λ) alone; the dashed gold curve is drawn on the original for comparison, and the inset shows the reconstruction in its own chart. Pink rings mark points that the data determine poorly.</li>
-        <li><b>Fit polygon</b> then assumes the drum is a polygon and fits its vertices to the same data (eigenvalues, checked against Λ); the dotted violet outline is the result. For a curved drum it shows how well a polygon can mimic it.</li>
-        <li>Colours: <span class="key-aqua">aqua</span> u &lt; 0, <span class="key-orange">orange</span> u &gt; 0; white lines are the nodal lines u = 0.</li>
+        <li><b>Compute modes</b> works out the modes: −Δu = ωu inside the drum, u = 0 on its edge. Pick one from the list; ↑/↓ step through them, Space plays and pauses.</li>
+        <li><b>Tap the drum</b> (in 2D) to strike it there: every mode is struck as hard as the drum moves at that point, and the drum rings and fades, the high modes first (Rayleigh damping). The sound is the strike at its true pitch and speed; the picture is the same motion slowed down. <b>Display</b> sets the <b>mallet</b> (soft: dull, hard: bright) and the <b>ring-out</b> time. ⟲ strikes the same place again; picking a mode goes back to it. A mode on its own does not fade: it rings on, as if driven.</li>
+        <li>Colours: <span class="key-aqua">aqua</span> u &lt; 0, <span class="key-orange">orange</span> u &gt; 0; white lines are the nodal lines u = 0, where the drum stays still.</li>
+        <li><b>Sound</b> plays the drum while it moves. Every mode is a tone at f = K√ω with the same K for every drum, so a bigger drum sounds lower (mode 1 of the unit disk is at 150 Hz). A drum whose mode 1 would be below 80 Hz, or whose mode 40 above 4 kHz, is shifted just enough to stay audible; <b>Display</b> says by how much.</li>
+        <li><b>Nonlinear</b> makes the membrane nonlinear: it evolves φₜₜ − Δφ + (λ/6)φ³ = 0 (φ⁴) or φₜₜ − Δφ + (λ/2)φ² = 0 (φ³) from the selected mode, starting at amplitude A; a tap then starts the same dynamics from the struck shape, damped, so the timbre changes as it fades. The bars show how energy spreads to other modes, and the sound warbles as it does. The cubic potential of φ³ is unbounded below, so a large A or λ makes the field escape; the run then stops and says so.</li>
+      </ul>
+      <div class="help-sub">3 · Rebuild</div>
+      <ul>
+        <li><b>Rebuild the drum</b> computes the vertex Λ_ijkl = λ∫u_i u_j u_k u_l (or Λ_ijk for φ³, chosen under Advanced) and rebuilds the edge from (ω, Λ) alone: the mesh and the eigenfunctions are not used. The dashed gold curve is drawn on the original for comparison; the inset shows the result as the data give it, which fixes the drum only up to a rigid motion. Pink rings mark points the data determine poorly.</li>
+        <li><b>Fit polygon</b> (Advanced) assumes the drum is a polygon and fits its corners to the same data; the dotted violet outline is the result.</li>
+      </ul>
+      <div class="help-sub">Moving around</div>
+      <ul>
+        <li><b>Drag</b> empty space to pan, <b>scroll</b> to zoom. In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
+        <li><b>1 Draw</b> goes back to editing the drum; the modes are computed again afterwards.</li>
       </ul>
     </div>
   </div>
 
-  <!-- right: eigenmode list -->
-  <aside id="modes" class="card hidden">
-    <header>
-      <div class="title">Eigenmodes</div>
-      <div class="subtitle">−Δu = ωu in Ω, &nbsp;u = 0 on ∂Ω</div>
-      <div id="solveInfo" class="muted small"></div>
-    </header>
-    <div id="modeList" tabindex="0"></div>
-    <div id="reconBox">
-      <div class="section-title">Reconstruct shape from <span class="math">(ω, Λ)</span></div>
-      <div class="row field">
-        <label for="nLambda">Modes</label>
-        <input id="nLambda" type="number" min="10" max="200" step="1" value="60"
-               title="Number N of modes whose eigenvalues and vertex Λ_ijkl (i,j,k,l ≤ N) are used">
-      </div>
-      <div class="small muted fit-hint">any number from 10 to 200</div>
-      <div id="nLambdaWarn" class="small warn n-warn hidden">⚠ N ≥ 80 is slow in the browser: forming Λ_ijkl and reconstructing can take 1–2 minutes.</div>
-      <button id="btnRecon" class="primary wide" title="Reconstruct the shape of the drum from (ω, Λ) alone">Reconstruct drum</button>
-      <div id="reconInfo" class="small muted recon-info"></div>
-      <div id="reconToggles" class="row hidden">
-        <label class="check"><input type="checkbox" id="showRecon" checked> Show</label>
-        <label class="check"><input type="checkbox" id="showPoints" checked> Points</label>
-        <label class="check"><input type="checkbox" id="showDisks"> Disks</label>
-        <label class="check"><input type="checkbox" id="showInset" checked> Inset</label>
-      </div>
-      <div id="fitBox" class="hidden">
-        <div class="section-title fit-title">Best-fit polygon</div>
-        <div class="small muted fit-note">Assume the drum is a polygon and fit its vertices to the same data.</div>
-        <div id="fitWarn" class="small warn n-warn hidden">⚠ The fit can take several minutes in the browser. It is much faster when run locally with Python (python serve.py).</div>
-        <div class="row field">
-          <label for="fitMode">Vertices</label>
-          <select id="fitMode" title="Number of vertices: chosen from the data, or fixed as an explicit assumption">
-            <option value="auto" selected>from the data</option>
-            <option value="fixed">assume</option>
-          </select>
-          <input id="fitV" class="fit-v hidden" type="number" min="3" max="30" step="1" value="6" aria-label="Assumed number of vertices">
-        </div>
-        <div id="fitVHint" class="small muted fit-hint hidden"></div>
-        <button id="btnFitPoly" class="primary wide">Fit polygon</button>
-        <div id="fitInfo" class="small muted recon-info"></div>
-        <div id="fitToggles" class="row hidden">
-          <label class="check"><input type="checkbox" id="showFit" checked> Show the fitted polygon</label>
-        </div>
-      </div>
-    </div>
-  </aside>
-
-  <!-- bottom: time, display settings, then the phi^4 interaction -->
+  <!-- bottom bar of step 2: time, sound, and two menus -->
   <div id="player" class="card hidden">
     <div id="modeLabel" class="mode-label"></div>
     <div class="player-row time-row">
       <button id="btnPlay" class="primary icon" title="Play / pause (space)">▶</button>
-      <button id="btnReset" title="Back to t = 0">t = 0</button>
+      <button id="btnReset" class="icon" title="Back to the start (t = 0)">⟲</button>
       <input id="tSlider" class="time-slider" type="range" min="0" max="10" step="any" value="0"
              title="Time t: drag to any time; drag to the right end to extend the range" aria-label="Time t">
       <span id="timeVal" class="mono">t = 0.000</span>
     </div>
     <div class="player-row">
-      <label class="slider">Speed
-        <input id="speed" type="range" min="-2.3" max="1.6" step="0.01" value="0">
-        <span id="speedVal">1.0×</span>
-      </label>
-      <span class="only2d">
-        <label class="slider">Levels
-          <input id="levels" type="range" min="0" max="20" step="1" value="6">
-          <span id="levelsVal">6</span>
-        </label>
-        <label class="check"><input type="checkbox" id="fill" checked> Colour fill</label>
-      </span>
-      <span class="only3d hidden">
-        <label class="slider">Height
-          <input id="height" type="range" min="0" max="3" step="0.01" value="1">
-          <span id="heightVal">1.00</span>
-        </label>
-        <label class="check"><input type="checkbox" id="wire"> Mesh lines</label>
-        <button id="btnFit" title="Reset camera">Reset view</button>
-      </span>
-    </div>
-    <div class="player-row sound-row">
-      <label class="switch" title="Play the drum through the speakers while the animation runs: every mode is a tone at its own frequency, as loud as its share of the energy">
+      <label class="switch" title="Play the drum through the speakers while it moves: every mode is a tone at its own pitch, as loud as its share of the energy">
         <input type="checkbox" id="sound" role="switch">
         <span class="switch-track" aria-hidden="true"></span>
         <span>Sound</span>
-        <span class="switch-state" aria-hidden="true"></span>
       </label>
-      <label class="slider" title="Volume">Volume
-        <input id="volume" type="range" min="0" max="1" step="0.01" value="0.6">
-      </label>
-      <span id="soundInfo" class="small muted sound-info"></span>
-    </div>
-    <div class="player-row phi4-row">
-      <label class="switch" title="Turn on to evolve with the interaction term of a φ³ or φ⁴ theory">
-        <input type="checkbox" id="phi4" role="switch">
-        <span class="switch-track" aria-hidden="true"></span>
-        <span id="phiName">φ⁴ interaction</span>
-        <span class="switch-state" aria-hidden="true"></span>
-      </label>
-      <div id="powerSeg" class="seg seg-power" role="tablist" aria-label="Interaction"
-           title="The interaction: it sets the dynamics, and which vertex the reconstruction uses">
-        <button class="seg-btn" data-p="3" role="tab" title="φ³: the vertex Λ_ijk = λ∫u_i u_j u_k">φ³</button>
-        <button class="seg-btn active" data-p="4" role="tab" title="φ⁴: the vertex Λ_ijkl = λ∫u_i u_j u_k u_l">φ⁴</button>
+      <span class="grow"></span>
+      <button id="btnNonlinear" class="menu-btn" aria-expanded="false" aria-controls="nlPanel"
+              title="Make the membrane nonlinear, so its modes exchange energy">Nonlinear <span class="caret">▸</span></button>
+      <div class="pop-wrap">
+        <button id="btnDisplay" class="menu-btn" aria-expanded="false" aria-controls="displayPop" title="Speed, contours, volume">Display <span class="caret">▾</span></button>
+        <div id="displayPop" class="pop card-pop hidden">
+          <label class="slider">Speed
+            <input id="speed" type="range" min="-2.3" max="1.6" step="0.01" value="0">
+            <span id="speedVal">1.0×</span>
+          </label>
+          <span class="only2d pop-group">
+            <label class="slider">Contours
+              <input id="levels" type="range" min="0" max="20" step="1" value="6">
+              <span id="levelsVal">6</span>
+            </label>
+            <label class="check"><input type="checkbox" id="fill" checked> Colour fill</label>
+          </span>
+          <span class="only3d pop-group hidden">
+            <label class="slider">Height
+              <input id="height" type="range" min="0" max="3" step="0.01" value="1">
+              <span id="heightVal">1.00</span>
+            </label>
+            <label class="check"><input type="checkbox" id="wire"> Mesh lines</label>
+            <button id="btnFit" title="Reset camera">Reset view</button>
+          </span>
+          <label class="slider" title="Volume">Volume
+            <input id="volume" type="range" min="0" max="1" step="0.01" value="0.6">
+          </label>
+          <div class="pop-sub">Tap</div>
+          <label class="slider" title="Soft mallets sound dull (the high modes are hardly struck); hard ones sound bright">Mallet
+            <input id="mallet" type="range" min="0" max="1" step="0.01" value="0.55">
+            <span id="malletVal">medium</span>
+          </label>
+          <label class="slider" title="How long a tap rings: the time for mode 1 to fall to 1/e; higher modes fade faster">Ring-out
+            <input id="ringOut" type="range" min="-1.2" max="1.8" step="0.01" value="0.405">
+            <span id="ringOutVal">1.5 s</span>
+          </label>
+          <div id="soundInfo" class="small muted sound-info"></div>
+        </div>
       </div>
     </div>
-    <div class="player-row phi4-params">
-      <label id="lambdaLabel" class="slider" title="Coupling λ in the action term (λ/4!)∫φ⁴; also the λ in the vertex Λ_ijkl = λ∫u_i u_j u_k u_l"><span id="lambdaLabelText">Coupling constant strength (λ)</span>
-        <input id="lambda" type="range" min="-3" max="3" step="0.01" value="0">
-        <span id="lambdaVal" class="wide-val">1</span>
-      </label>
-      <label id="ampLabel" class="slider disabled" title="Peak displacement of the initial mode (turn on the interaction to set it)">Initial amplitude (A)
-        <input id="amp" type="range" min="-2" max="1" step="0.01" value="0" disabled>
-        <span id="ampVal">1.00</span>
-      </label>
-    </div>
-    <div id="phi4Panel" class="phi4-panel hidden">
-      <div id="phi4Info" class="small muted"></div>
-      <div class="bars-wrap"><canvas id="energyBars" width="300" height="44"></canvas><span class="small muted">energy per mode (√ scale)</span></div>
+    <div id="nlPanel" class="nl-panel hidden">
+      <div class="player-row phi4-row">
+        <label class="switch" title="Turn on to evolve with the interaction term of a φ³ or φ⁴ theory">
+          <input type="checkbox" id="phi4" role="switch">
+          <span class="switch-track" aria-hidden="true"></span>
+          <span id="phiName">φ⁴ interaction</span>
+          <span class="switch-state" aria-hidden="true"></span>
+        </label>
+        <div id="powerSeg" class="seg seg-power" role="tablist" aria-label="Interaction"
+             title="The interaction: it sets the dynamics, and which data the rebuild uses">
+          <button class="seg-btn" data-p="3" role="tab" title="φ³: the vertex Λ_ijk = λ∫u_i u_j u_k">φ³</button>
+          <button class="seg-btn active" data-p="4" role="tab" title="φ⁴: the vertex Λ_ijkl = λ∫u_i u_j u_k u_l">φ⁴</button>
+        </div>
+      </div>
+      <div class="player-row phi4-params">
+        <label id="lambdaLabel" class="slider" title="Coupling λ in the action term (λ/4!)∫φ⁴; also the λ in the vertex Λ_ijkl = λ∫u_i u_j u_k u_l"><span id="lambdaLabelText">Strength (λ)</span>
+          <input id="lambda" type="range" min="-3" max="3" step="0.01" value="0">
+          <span id="lambdaVal" class="wide-val">1</span>
+        </label>
+        <label id="ampLabel" class="slider disabled" title="Peak displacement of the initial mode (turn on the interaction to set it)">Amplitude (A)
+          <input id="amp" type="range" min="-2" max="1" step="0.01" value="0" disabled>
+          <span id="ampVal">1.00</span>
+        </label>
+      </div>
+      <div id="phi4Panel" class="phi4-panel hidden">
+        <div id="phi4Info" class="small muted"></div>
+        <div class="bars-wrap"><canvas id="energyBars" width="300" height="44"></canvas><span class="small muted">energy in each mode (√ scale)</span></div>
+      </div>
     </div>
   </div>
 
@@ -310,18 +368,18 @@
     <div class="small muted fx-preview-note">θ = x is the angle; the gold ray follows the cursor on the graph.</div>
   </div>
 
-  <!-- the reconstruction in its own chart, as the data determine it -->
+  <!-- step 3: the rebuilt drum in its own chart, as the data determine it -->
   <div id="inset" class="card hidden">
     <div class="inset-head">
       <div>
-        <div class="title">From (ω, Λ) alone</div>
-        <div class="subtitle">The data fix the drum only up to a rigid motion</div>
+        <div class="title">As the sound gives it</div>
+        <div class="subtitle">The sound fixes the shape, but not where the drum sits or which way it faces</div>
       </div>
-      <button id="insetClose" class="icon-x" title="Hide the inset">×</button>
+      <button id="insetClose" class="icon-x" title="Hide">×</button>
     </div>
     <canvas id="insetCanvas"></canvas>
     <div class="inset-foot">
-      <button id="btnAlign" class="primary" title="Animate the rigid motion that carries this chart onto the original">Show the rigid motion</button>
+      <button id="btnAlign" class="primary" title="Animate the rigid motion that carries this chart onto the original">Move it into place</button>
       <span id="insetCaption" class="small muted"></span>
     </div>
   </div>

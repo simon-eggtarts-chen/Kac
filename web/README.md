@@ -31,7 +31,28 @@ http://127.0.0.1:8000/?engine=pyodide.
 
 ## Using it
 
-**Set drum** has three modes, switched at the top of the panel. Each keeps its own drum and
+The page is three steps, chosen at the top of the side panel. Each step shows only its own
+controls; rarely needed settings sit under **Advanced** (or, in the bottom bar, under
+**Display** and **Nonlinear**), and the mathematics behind a label is in its tooltip (ⓘ)
+and in **Help**.
+
+1. **Draw** the drum: Polygon, Freeform or Formula, starting from an example picture or from
+   scratch. Advanced: number of modes, mesh resolution, snap to grid. **Compute modes**
+   solves the drum and moves on to step 2.
+2. **Play**: the modes are listed in the panel (each with its pitch relative to mode 1; the
+   eigenvalue is on hover), and the bar at the bottom plays the selected one. A mode on its
+   own rings on without fading, as if driven. **Tapping the drum** (in 2D) strikes it
+   instead: it rings and fades (below, Sound). **Display**
+   holds speed, contour levels, colour fill (3D: height, mesh lines, reset view), volume and
+   the pitch readout; **Nonlinear** opens the φ³/φ⁴ interaction.
+3. **Rebuild** reconstructs the drum from (ω, Λ) and states the result in one sentence;
+   **Details** has the full numbers. Advanced: N, φ³ or φ⁴ data, what is drawn, and the
+   best-fit polygon. The inset (bottom right) shows the result in its own chart.
+
+Going back to step 1 edits the drum; the modes are computed again afterwards. Steps 2 and 3
+are free to switch between.
+
+**Draw** has three modes, switched at the top of the panel. Each keeps its own drum and
 its own undo history.
 
 - **Polygon**: click to place vertices (below).
@@ -48,6 +69,11 @@ its own undo history.
     to delete the hole. **Shift-drag** the outer boundary to move the whole drum, or a hole's
     boundary to move the hole.
   - Presets include an annulus, a stadium, a half disk, and the polygon from Polygon mode.
+  - **✎ Draw by hand**: the next drag draws a new outline (`freeform.loopFromStroke`). The
+    stroke is resampled at 480 points; turns sharper than 60° over about 1.5 % of its length
+    become corners, and smooth handles are placed about 1/24 of its length apart. If the
+    ends are further apart than 4 % of the length, a straight edge joins them (both ends
+    become corners). A stroke that crosses itself is refused. The tool then switches off.
 - **Formula**: type the radius r = f(x) at angle x ∈ [0, 2π].
   - The page shows the graph of f, Desmos style, and the drum beside it.
   - Formulas may use + − * / ^, implicit products (2x, 3cos(x)), |…|, pi, e, the usual
@@ -68,7 +94,7 @@ its own undo history.
     value is 1; the graph shows it dashed. If f(0) ≠ f(2π), the boundary is closed by a
     straight edge along the ray x = 0, with a corner at each end. A warning under the
     formula says when either is done.
-  - **Type f(x) | Fourier** switches between typing f and setting it by its Fourier
+  - **Type f(x) | Sliders** switches between typing f and setting it by its Fourier
     series, f(x) = a₀ + Σ Aₙ cos(n(x − φₙ)), n = 1 … N, with a slider for each coefficient.
     a₀ is the mean radius; it alone gives a disk. Aₙ ≥ 0 is the strength of the n-lobed
     wobble (A₃ a rounded triangle, A₅ a five-petal flower), and φₙ ∈ [0, 360°/n) turns it.
@@ -107,9 +133,9 @@ Polygon mode:
   drum. A polygon without holes is sent to the solver exactly as before.
 - **Drag** empty space to pan, **scroll** to zoom. Snap rounds vertices to the minor grid.
   Ctrl+Z / Ctrl+Y undo and redo.
-- **Continue** meshes the polygon and computes the requested number of modes. The list
-  on the right shows each eigenvalue ω_n with a thumbnail (↑/↓ step through it).
-  **Edit polygon** (Edit drum, Edit formula) goes back to editing.
+- **Compute modes** meshes the drum and computes the requested number of modes. The list in
+  the panel shows each mode with a thumbnail (↑/↓ step through it). **1 Draw** goes back to
+  editing.
 - **2D / 3D** switches between level curves on the plane and the surface z ∝ u_n(x, y)
   over the domain (drag to rotate, right-drag to pan, scroll to zoom).
 - **▶** (or space) plays u(x, t) = u_n(x) cos(√ω_n t). The clock is scaled so that mode 1
@@ -119,7 +145,7 @@ Polygon mode:
 
 ## The φ³ and φ⁴ interactions
 
-The **interaction** switch in the bottom panel adds the self-interaction of the action
+The **interaction** switch (under **Nonlinear** in the bottom bar) adds the self-interaction of the action
 ∫ (½φₜ² − ½|∇φ|² − (λ/p!) φᵖ) with p = 3 or 4 (the **φ³ / φ⁴** buttons), so the membrane
 obeys
 
@@ -150,7 +176,7 @@ truncated to the computed modes.
 
 ## Sound
 
-**Sound** (in the player, with a volume slider) plays the drum through the speakers while
+**Sound** (in the bottom bar; the volume is under Display) plays the drum through the speakers while
 the animation runs (`js/audio.js`, Web Audio; the first click turns the audio on, as
 browsers require).
 
@@ -164,7 +190,23 @@ browsers require).
   square "f₁ = 28 Hz: raised 18.4 semitones to 80 Hz". The first 40 modes span less than
   a factor of about 6 for any drum (Weyl's law with Faber–Krahn), so one shift always
   suffices.
-- Without the interaction only the selected mode sounds: a pure tone.
+- Without the interaction only the selected mode sounds: a pure tone. It does not fade: a
+  single mode rings on, as if driven at its own frequency.
+- **Tapping the drum** (Play, 2D view) strikes it at x₀ instead. The mallet sets every mode
+  in motion with the initial velocity bₙ = e^(−τωₙ) uₙ(x₀): an impulse at x₀, smoothed over
+  the mallet's contact (a soft mallet has a large τ and hardly reaches the high modes; under
+  Display, τ runs from 1/(4ω₁) for the softest to 1/(3ω₄₀) for the hardest). Each mode then
+  decays at its own rate σₙ = α + βωₙ (Rayleigh damping), with α and β set so that mode 1
+  rings for the **Ring-out** time T (under Display) and mode 40 for T/6.
+  - Without the interaction, the strike is heard at its true pitch and speed: a one-shot
+    sum Σ (bₙ/√ωₙ) e^(−σₙt) sin(2πfₙt) (`DrumSound.strike`). The picture shows the same
+    motion slowed down as usual, but its fading is slowed less (each mode fades as
+    e^(−σₙν₁t/(5π)) in animation time, so mode 1 fades over about 2.5 T periods), so
+    the drum is seen to ring for a few periods instead of fading within one.
+  - With φ³ or φ⁴, the strike starts the nonlinear dynamics from the struck shape (peak
+    amplitude A), damped in the same way, and the sound follows that run (each tone as loud
+    as its mode's share of the starting energy), so the timbre changes as it fades.
+  - ⟲ strikes the same place again; picking a mode goes back to that mode.
 - With φ³ or φ⁴, each tone is as loud as its mode's share of the energy, and its pitch
   follows the frequency shift that the interaction causes. The shift is measured from the
   phase advance of the mode against the linear one, averaged over one period. The drum
@@ -174,7 +216,7 @@ browsers require).
 
 ## Reconstructing the drum from (ω, Λ)
 
-**Reconstruct the drum** (bottom of the mode list) computes Λ_ijkl for i, j, k, l ≤ N and
+**Rebuild the drum** (step 3) computes Λ_ijkl for i, j, k, l ≤ N and
 passes only the eigenvalues ω₁ … ω_N and Λ to `reconstruct.py`, which never sees the mesh,
 the eigenfunctions or the polygon. Λ is stored as its distinct entries, a
 N(N+1)/2 × N(N+1)/2 "pair matrix".
@@ -193,11 +235,14 @@ procedure with q = 1 on them directly. Nothing is contracted.
    for exact points. λ̂ is the sup over the points of (4πt k_t(ξ, ξ))^½. Each point is
    smeared over ψ², so 1/k_t(ξ, ξ) ≈ 4π(t + τ)/λ² is fitted by a line at
    tω_N ∈ {1.5, 2, 3}, and λ̂ is the largest λ_r. The local distances use the normalised
-   pairing (the same as for φ⁴).
-3. **Distance to the wall.** d²(s) = −s log(1 − 4πs k_t(ξ, ξ)/λ̂²) with s = t + τ, at
-   tω_N ∈ {1.5, …, 8}, extrapolated linearly in s to s = 0: the procedure's limit t → 0,
-   which removes the straight-wall assumption at leading order. Unlike φ⁴, no free
-   amplitude per point is fitted.
+   pairing, corrected near the boundary as for φ⁴ (step 3 there).
+3. **Distance to the wall.** d²(s) = −s log(1 − 4πs k_t(ξ, ξ)/λ̂²) with s = t + τ. δ̂ is
+   read off in each point's own time window (see "Wall distances and the time window"
+   below) and returned as `wall_distance`. The chart's correction and the disks use instead
+   the line through d²(s) at tω_N ∈ {1.5, …, 8}, extrapolated to s = 0. That value keeps the
+   early-time excess of d (about 0.1 wavelength near the boundary), and the φ³ states lie
+   about that much farther from the boundary in the chart than their peak does, so disks of
+   radius δ̂ would fall short of it. Unlike φ⁴, no free amplitude is fitted.
 4. **Embedding and boundary** as for φ⁴ (steps 4–5 below).
 
 - φ³ data fix λ only up to its sign, so λ > 0 is the convention.
@@ -206,25 +251,15 @@ procedure with q = 1 on them directly. Nothing is contracted.
 
   | drum | N = 60 | N = 100 |
   |---|---|---|
-  | L-shape | −0.4 %; 0.039 (0.070) | +0.1 %; 0.043 (0.049) |
-  | 6-gon | −0.2 %; 0.078 (0.101) | +0.1 %; 0.075 (0.080) |
-  | star | −0.0 %; 0.095 (0.120) | +0.2 %; 0.080 (0.093) |
-  | kite | −0.2 %; 0.115 (0.245) | +0.4 %; 0.090 (0.142) |
-  | rectangle | −0.3 %; 0.045 (0.085) | +0.1 %; 0.034 (0.048) |
-  | disk | −0.3 %; 0.025 (0.011) | +0.1 %; 0.031 (0.013) |
-  | annulus 0.45 < r < 1 | −1.3 %; 0.053 (0.055) | −0.1 %; 0.030 (0.049) |
+  | L-shape | −0.4 %; 0.032 (0.052) | +0.1 %; 0.032 (0.034) |
+  | 6-gon | −0.2 %; 0.056 (0.079) | +0.1 %; 0.053 (0.055) |
+  | star | −0.0 %; 0.075 (0.097) | +0.2 %; 0.065 (0.073) |
+  | kite | −0.2 %; 0.091 (0.259) | +0.4 %; 0.065 (0.068) |
+  | rectangle | −0.3 %; 0.051 (0.038) | +0.1 %; 0.030 (0.028) |
+  | disk | −0.3 %; 0.032 (0.010) | +0.1 %; 0.017 (0.018) |
+  | annulus 0.45 < r < 1 | −1.3 %; 0.040 (0.029) | −0.1 %; 0.015 (0.032) |
 
-  Over seeds 0–2 at N = 60 the Hausdorff distances vary by up to ±0.03.
-- Wall distances in an annulus with an off-centre hole (median error, in wavelengths):
-
-  | | N = 60 | N = 100 |
-  |---|---|---|
-  | φ³, extrapolated, near the hole / outer wall | +0.15 / +0.16 | +0.15 / +0.17 |
-  | φ⁴ one-wall fit, near the hole / outer wall | +0.25 / +0.18 | +0.19 / +0.12 |
-
-  The extrapolation removes the difference between the hole and the outer wall, but not a
-  common overshoot of about 0.15 wavelengths. (The drawn boundary still omits holes; see
-  "Using it" above.)
+  Over seeds 0–1 at N = 60 the Hausdorff distances vary by up to ±0.03.
 - Time: N = 150 on the L-shape takes 8 s natively (φ⁴: 28 s), almost all of it in the
   search for the points.
 - The polygon fit checks a candidate against the cubic entries Λ_nnm directly, with the
@@ -243,7 +278,13 @@ For **φ⁴** the steps follow the notes:
    point x, and v vᵀ is the character E(x) smoothed at the shortest retained wavelength.
 3. **Distances**: k_t(ξ, η)² = Σ_kl e^{−t(ω_k+ω_l)} ξ_kl η_kl = p_t(x, y)²; the normalised
    ratio gives |x − y|² ≈ −4(t + τ) log(p_t(x,y)/√(p_t(x,x) p_t(y,y))) for neighbouring
-   points, with the smoothing time τ of the states read off from the data.
+   points, at t = 8/ω_N. Near the boundary this is corrected with the wall distances of
+   step 5, which are therefore computed first (as in the paper, where Step 3 precedes
+   Step 4): one smoothing time τ for all states, from the deepest quarter (near the
+   boundary p_t(x,x) is lowered by the boundary itself, and read as a smaller τ it shortened
+   the distances), and the one-wall image factor divided out. For a straight wall the mirror
+   image y* of y has |x − y*|² = |x − y|² + 4δ_xδ_y, so the normalised ratio is
+   e^{−|x−y|²/4s}·(1 − e^{−δ_xδ_y/s})/√((1 − e^{−δ_x²/s})(1 − e^{−δ_y²/s})), s = t + τ.
 4. **Embedding**: the points are placed in the plane by least squares on the local distances
    (stress majorisation), started from two charts: the local neighbourhoods embedded
    separately and glued over their overlaps by eigenvector synchronisation of their
@@ -254,13 +295,69 @@ For **φ⁴** the steps follow the notes:
    points that move by more than half a wavelength are drawn with red rings, and if a tenth
    of the points or more do, the panel warns that the data do not determine the shape at
    this resolution.
-5. **Boundary**: each point's distance to the boundary is fitted from its heat diagonal
-   at short times (the finite-time form of van den Berg's
-   dist² = −lim t log(1 − 4πt p_t(x,x))), with the smoothing time of the states calibrated
-   once on the deepest points; where a corner or a narrow part puts two walls within reach,
-   a direct formula replaces the one-wall fit. The boundary is drawn as the envelope of the
-   inscribed disks; clusters of disks less than a tenth of a wavelength apart are joined by a
-   bridge, a rule that does not depend on how the chart is placed on the drawing grid.
+5. **Boundary**: each point's distance to the boundary is read off from its heat diagonal in
+   the time window that its own data select (below; the finite-time form of van den Berg's
+   dist² = −lim t log(1 − 4πt p_t(x,x))), with the amplitude and smoothing time of the
+   states calibrated once on the deepest points. The boundary is drawn as the envelope of
+   the inscribed disks; clusters of disks less than a tenth of a wavelength apart are joined
+   by a bridge, a rule that does not depend on how the chart is placed on the drawing grid.
+
+### Wall distances and the time window
+
+With N modes no limit t → 0 can be taken, so the distance to the wall is read off at
+finite times. For each point, d(s)² = −s log(1 − h) with s = t + τ and h the normalised heat
+diagonal (h = (4πt)^{d/2}k_t/λ̂² in the paper's notation) is computed at 18 times, tω_N
+from 1.5 to 24 on a geometric grid (`reconstruct.wall_distances`). Near one straight wall
+d(s) is constant (method of images). In the data it falls at early times, where the
+smearing of the states dominates, and again at late times, where a second wall or a corner
+is felt. So each point uses the flattest stretch of log d against log s: the neighbouring
+pair of times with the smallest slope, extended while the slope stays below
+max(0.04, twice that slope). δ̂ is the median of d over that stretch. A point where the wall
+is never felt (1 − h ≤ 0.02 at every time) gets the cap 2√(t_max + τ), a lower bound.
+This replaces the window that was fixed for all points (2, 4, 8, 16/ω_N for φ⁴).
+
+Tests (λ = 2.5, seed 0, ten drums: L-shape, 6-gon, star, kite, rectangle, 3 × 0.6 strip,
+disk, annulus, annulus with an off-centre hole, rectangle with a triangular hole; the true
+positions are the peaks of the states on the mesh, used only for these checks):
+
+- **Wall distances**, points within a wavelength of the boundary, N = 60, median error
+  [quartiles] in wavelengths:
+
+  | | rectangle | L-shape | star |
+  |---|---|---|---|
+  | φ⁴, fixed window (one-wall fit) | +0.03 [−0.02, +0.05] | +0.04 [+0.01, +0.09] | +0.00 [−0.12, +0.10] |
+  | φ⁴, adaptive window | −0.01 [−0.04, +0.02] | −0.02 [−0.05, −0.00] | −0.03 [−0.06, +0.02] |
+  | φ³, extrapolation | +0.14 [+0.00, +0.17] | +0.14 [−0.01, +0.18] | +0.16 [−0.00, +0.20] |
+  | φ³, adaptive window | +0.01 [−0.03, +0.02] | +0.01 [−0.02, +0.03] | +0.03 [+0.02, +0.06] |
+
+  In the concentric annulus no point is far from a wall, the φ⁴ amplitude is calibrated
+  too low, and the adaptive φ⁴ distances come out 0.15 wavelengths long.
+- **Local distances**, φ³, N = 60, median relative error against the true distances of the
+  states' centres of mass:
+
+  | | across the wall | along the wall | interior | spread (quartiles) |
+  |---|---|---|---|---|
+  | before | −9 % | −7 % | +2 % | 10 % |
+  | one smoothing time | −6 % | −3 % | +2 % | 7 % |
+  | and the image factor | +3 % | −0.5 % | +2 % | 3 % |
+
+  (Rectangle; the L-shape and the star are within a per cent of these.) Without the
+  correction the chart pulled the points near the boundary about 0.15 wavelengths inwards.
+- **Boundary**, Hausdorff distance over the diameter (median and mean over the ten drums)
+  and mean distance over the diameter (median):
+
+  | | before | now |
+  |---|---|---|
+  | φ⁴, N = 60 | 0.063, 0.083; 0.017 | 0.045, 0.069; 0.011 |
+  | φ⁴, N = 100 | 0.050, 0.064; 0.012 | 0.033, 0.040; 0.010 |
+  | φ³, N = 60 | 0.050, 0.065; 0.010 | 0.043, 0.048; 0.010 |
+  | φ³, N = 100 | 0.040, 0.050; 0.008 | 0.029, 0.034; 0.009 |
+
+  Most of the gain comes from the corrected local distances. With them, accurate wall
+  distances improve the φ⁴ boundary; for φ³ the extrapolated radius still fits best
+  (step 3 of φ³ above). A second seed at N = 60 gives the same picture. The disk got
+  slightly worse with φ⁴ at N = 100 (0.013 → 0.018) and with φ³ at N = 60 (0.025 → 0.032);
+  the kite with φ⁴ at N = 60 stays poor (0.26).
 
 The result is shown in two ways:
 
@@ -269,26 +366,26 @@ The result is shown in two ways:
   the rigid motion (reflections allowed) that fits best, found by iterative closest points;
   the panel reports λ̂, the Hausdorff and mean distances between the curves and the area
   ratio.
-- **In its own chart** (inset, bottom left): the reconstruction exactly as the data give it,
+- **In its own chart** (inset, bottom right): the reconstruction exactly as the data give it,
   with a scale bar, since the chart is metric but its position, rotation and handedness are
-  arbitrary. **Show the rigid motion** places this chart beside the original and animates
+  arbitrary. **Move it into place** places this chart beside the original and animates
   the reflection (if one is needed), rotation and translation that carry it onto the
   original.
 
-Accuracy (6000-node mesh, λ = 2.5; distances as fractions of the diameter; resolution is the
-wavelength 2π/√ω_N):
+Accuracy with φ⁴ (6000-node mesh, λ = 2.5, seed 0; distances as fractions of the
+diameter; time for the reconstruction without the uncertainty estimate, native Python):
 
-| shape | N | λ̂ | Hausdorff | mean distance | area ratio | resolution | time (s) |
-|---|---|---|---|---|---|---|---|
-| L | 60 | 2.4973 | 0.070 | 0.015 | 0.97 | 0.130 | 1.7 |
-| L | 80 | 2.4984 | 0.061 | 0.012 | 0.97 | 0.113 | 3.7 |
-| L | 100 | 2.4906 | 0.049 | 0.010 | 0.98 | 0.101 | 6.3 |
-| rectangle 2 × 1 | 80 | 2.4927 | 0.052 | 0.011 | 0.99 | 0.117 | 3.7 |
-| triangle | 80 | 2.4924 | 0.098 | 0.014 | 0.95 | 0.109 | 3.4 |
-| kite | 80 | 2.4980 | 0.094 | 0.015 | 0.92 | 0.094 | 3.4 |
-| star | 80 | 2.4901 | 0.099 | 0.024 | 0.87 | 0.115 | 3.0 |
-| 6-gon with a spike (area 29) | 60 | 2.4893 | 0.124 | 0.019 | 0.93 | 0.134 | 1.7 |
-| same | 100 | 2.4965 | 0.099 | 0.013 | 0.95 | 0.106 | 6.4 |
+| shape | N | λ̂ | Hausdorff | mean distance | time (s) |
+|---|---|---|---|---|---|
+| L | 60 | 2.4973 | 0.052 | 0.011 | 1.5 |
+| L | 100 | 2.4906 | 0.034 | 0.007 | 12 |
+| rectangle 2 × 1 | 60 | 2.4775 | 0.038 | 0.009 | 1.5 |
+| rectangle 2 × 1 | 100 | 2.4921 | 0.028 | 0.009 | 9 |
+| kite | 60 | 2.4883 | 0.259 | 0.036 | 1.7 |
+| kite | 100 | 2.4947 | 0.068 | 0.014 | 8 |
+| star | 60 | 2.4951 | 0.097 | 0.022 | 1.8 |
+| star | 100 | 2.5028 | 0.073 | 0.013 | 9 |
+| annulus 0.45 < r < 1 | 100 | 2.4924 | 0.032 | 0.023 | 17 |
 
 The error is set by the resolution: edges are found to within about one per cent of the
 diameter, while corners are rounded at the scale of the wavelength (the Hausdorff distance
@@ -329,7 +426,7 @@ The browser runs on one core; native Python uses all of them.
 
 ## Best-fit polygon (`polyfit.py`)
 
-After a reconstruction, **Fit a polygon** adds a second, separate result: the polygon that best
+After a reconstruction, **Fit polygon** (step 3, Advanced) adds a second, separate result: the polygon that best
 fits the same data, drawn as a dotted teal outline with hollow vertices (on the original and in
 the inset). It *assumes* the drum is a polygon; the extra precision comes from that assumption,
 not from the data alone, and the fit tests it.
