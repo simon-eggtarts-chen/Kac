@@ -22,23 +22,15 @@ In 1966, Mark Kac asked whether the resonant frequencies of a drum determine its
 
 ## How the app differs from the paper
 
-The paper's reconstruction procedure is exact and requires infinite data: every
-eigenvalue and every coupling. The app records only finitely many values, so
-it does not follow the paper's procedure exactly.
+The paper's reconstruction procedure is exact but requires infinite data, namely every eigenvalue and every mode coupling strength. Because the app computes only the first N modes (40 by default), Rebuild cannot be exact. However, it follows the paper's procedure as closely as finite data allow. Using only the first N Dirichlet eigenvalues {ωₖ} and the vertex coefficients {Λᵢⱼₖ} or {Λᵢⱼₖₗ} in an eigenbasis of the Laplacian, it:
 
-Rebuild gets as close to the paper's reconstruction as finite data allow. It:
-
-- estimates λ;
-- finds states concentrated near single points of the drum from the couplings;
+- estimates the coupling constant λ;
+- finds states concentrated near single points of the drum;
 - measures distances between those points with the heat kernel;
 - places the points in the plane;
 - estimates each point's distance to the edge.
 
-Its resolution is set by the shortest wavelength in the data, 2π/√ω_N. Sharp corners
-therefore come out rounded, and more modes give a sharper drum. The app illustrates the
-procedure; it is not a proof or a check of the theorem.
-
-A stable finite-data version of the paper's reconstruction is work in progress.
+Rebuild's resolution is set by the shortest wavelength in the data, $`2\pi/\sqrt{\omega_N}`$. Sharp corners therefore come out rounded. Adding modes improves reconstruction accuracy. We are currently developing a stable finite-data version of the paper's reconstruction procedure. Suggestions and improvements are welcome.
 
 ## Running it locally
 
@@ -71,3 +63,14 @@ This project was developed independently of [Eigendrum](https://eigendrum.com).
   archivePrefix = {arXiv}
 }
 ```
+
+## License
+
+Copyright (C) 2026 Simon Chen and Xuzhu (Ruth) Wang.
+
+The code is released under the [GNU Affero General Public License v3.0](LICENSE).
+
+Third-party code:
+
+- [three.js](https://threejs.org) (MIT, in `web/vendor/`)
+- [Eigen](https://eigen.tuxfamily.org) (MPL 2.0, compiled into the C++ core)
