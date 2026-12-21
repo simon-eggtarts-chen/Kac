@@ -349,6 +349,24 @@ export class Scene3D {
     }
   }
 
+  // The point of the drum under the pointer (client pixels), as drum coordinates [x, y], or
+  // null. The membrane moves only vertically, so a point of the drawn surface lies above its
+  // place on the drum; at rest the drum is the plane z = 0.
+  pickDrum(clientX, clientY) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    if (!this.raycaster) this.raycaster = new THREE.Raycaster();
+    this.raycaster.setFromCamera(ndc, this.camera);
+    if (this.surface && this.surfGroup.visible) {
+      const hit = this.raycaster.intersectObject(this.surface, false)[0];
+      if (hit) return [hit.point.x, hit.point.y];
+    }
+    const { origin: o, direction: v } = this.raycaster.ray;
+    if (Math.abs(v.z) < 1e-9) return null;
+    const t = -o.z / v.z;
+    return t > 0 ? [o.x + t * v.x, o.y + t * v.y] : null;
+  }
+
   hideMode() {
     this.mode = null;
     this.surfGroup.visible = false;

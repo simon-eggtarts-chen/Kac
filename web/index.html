@@ -22,7 +22,7 @@
     <div id="three" class="hidden"></div>
   </div>
 
-  <!-- the one side panel: three steps, Draw -> Play -> Rebuild; each shows only its own controls -->
+  <!-- the one side panel: three steps, Draw -> Listen -> Rebuild; each shows only its own controls -->
   <aside id="panel" class="card">
     <header class="panel-head">
       <div class="title">Kac's Drum</div>
@@ -37,7 +37,7 @@
 
     <nav id="steps" class="steps" aria-label="Steps">
       <button class="step active" data-step="draw" title="Draw the drum"><span class="num">1</span>Draw</button>
-      <button class="step" data-step="play" disabled title="Compute the modes first"><span class="num">2</span>Play</button>
+      <button class="step" data-step="play" disabled title="Compute the modes first"><span class="num">2</span>Listen</button>
       <button class="step" data-step="recon" disabled title="Compute the modes first"><span class="num">3</span>Rebuild</button>
     </nav>
 
@@ -153,8 +153,8 @@
           <div class="sub-title">Modes
             <span class="info" title="Each mode is a pattern the drum can vibrate in, with its own pitch: −Δu = ωu inside the drum, u = 0 on its edge. Its frequency is proportional to √ω.">ⓘ</span></div>
           <div id="solveInfo" class="muted small"></div>
-          <div class="muted small play-hint">Pick a mode and press ▶ to watch it ring on, or <b>tap the drum</b> to strike it and
-            hear it fade. Switch on Sound to hear the modes.</div>
+          <div class="muted small play-hint">The drum starts at rest. Pick a mode and press ▶ to watch it ring on (click it again
+            to put it away), or <b>tap the drum</b> to strike it and hear it fade. Switch on Sound to hear the modes.</div>
         </div>
         <div id="modeList" tabindex="0"></div>
       </div>
@@ -225,7 +225,7 @@
       <button id="helpClose" class="icon-x" title="Close (Esc)">×</button>
     </div>
     <div class="win-body">
-      <p class="help-intro">Three steps: <b>draw</b> a drum, <b>play</b> its modes (the patterns it can vibrate in, each with its own
+      <p class="help-intro">Three steps: <b>draw</b> a drum, <b>listen</b> to its modes (the patterns it can vibrate in, each with its own
         pitch), and <b>rebuild</b> the drum from its sound alone.</p>
       <div class="help-sub">1 · Draw: Polygon</div>
       <ul>
@@ -252,10 +252,10 @@
         <li><b>Drag anywhere else on the curve</b> to make a new bump there (with <b>Shift</b>, a sharp spike). Kinks and jumps of f become corners of the drum.</li>
         <li><b>Sliders</b> set f by its Fourier series, f(x) = a₀ + Σ Aₙ cos(n(x − φₙ)), n = 1 … N: a₀ is the mean radius (alone it gives a disk), Aₙ the strength of the n-lobed wobble (A₃ a rounded triangle, A₅ a five-petal flower), and φₙ turns it. You can drag the curve here too; N terms cannot make a bump narrower than about 2.2/N.</li>
       </ul>
-      <div class="help-sub">2 · Play</div>
+      <div class="help-sub">2 · Listen</div>
       <ul>
-        <li><b>Compute modes</b> works out the modes: −Δu = ωu inside the drum, u = 0 on its edge. Pick one from the list; ↑/↓ step through them, Space plays and pauses.</li>
-        <li><b>Tap the drum</b> (in 2D) to strike it there: every mode is struck as hard as the drum moves at that point, and the drum rings and fades, the high modes first (Rayleigh damping). The sound is the strike at its true pitch and speed; the picture is the same motion slowed down. <b>Display</b> sets the <b>mallet</b> (soft: dull, hard: bright) and the <b>ring-out</b> time. ⟲ strikes the same place again; picking a mode goes back to it. A mode on its own does not fade: it rings on, as if driven.</li>
+        <li><b>Compute modes</b> works out the modes: −Δu = ωu inside the drum, u = 0 on its edge. The drum starts at rest. Pick a mode from the list to show it, and click it again to put it away; ↑/↓ step through them, Space plays and pauses.</li>
+        <li><b>Tap the drum</b> (in 2D or 3D) to strike it there: every mode is struck as hard as the drum moves at that point, and the drum rings and fades, the high modes first (Rayleigh damping). The sound is the strike at its true pitch and speed; the picture is the same motion slowed down. <b>Display</b> sets the <b>mallet</b> (soft: dull, hard: bright) and the <b>ring-out</b> time. ⟲ strikes the same place again; picking a mode goes back to it. A mode on its own does not fade: it rings on, as if driven.</li>
         <li>Colours: <span class="key-aqua">aqua</span> u &lt; 0, <span class="key-orange">orange</span> u &gt; 0; white lines are the nodal lines u = 0, where the drum stays still.</li>
         <li><b>Sound</b> plays the drum while it moves. Every mode is a tone at f = K√ω with the same K for every drum, so a bigger drum sounds lower (mode 1 of the unit disk is at 150 Hz). A drum whose mode 1 would be below 80 Hz, or whose mode 40 above 4 kHz, is shifted just enough to stay audible; <b>Display</b> says by how much.</li>
         <li><b>Nonlinear</b> makes the membrane nonlinear: it evolves φₜₜ − Δφ + (λ/6)φ³ = 0 (φ⁴) or φₜₜ − Δφ + (λ/2)φ² = 0 (φ³) from the selected mode, starting at amplitude A; a tap then starts the same dynamics from the struck shape, damped, so the timbre changes as it fades. The bars show how energy spreads to other modes, and the sound warbles as it does. The cubic potential of φ³ is unbounded below, so a large A or λ makes the field escape; the run then stops and says so.</li>
@@ -270,6 +270,13 @@
         <li><b>Drag</b> empty space to pan, <b>scroll</b> to zoom. In 3D: drag to rotate, right-drag to pan, scroll to zoom.</li>
         <li><b>1 Draw</b> goes back to editing the drum; the modes are computed again afterwards.</li>
       </ul>
+      <!-- the AGPL's "Appropriate Legal Notices" (section 0): copyright, no warranty, the licence and
+           where to read it. Modified versions that are distributed must keep showing them (section 5d). -->
+      <div class="help-sub">About</div>
+      <p class="help-legal">Kac's Drum © 2026 Simon Chen and Xuzhu (Ruth) Wang. This is free software: you may share and modify it
+        under the <a href="https://github.com/simon-eggtarts-chen/Kac/blob/main/LICENSE" target="_blank" rel="noopener">GNU
+        Affero General Public License</a>, version 3. It comes with no warranty.
+        <a href="https://github.com/simon-eggtarts-chen/Kac" target="_blank" rel="noopener">Source code</a></p>
     </div>
   </div>
 

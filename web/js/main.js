@@ -42,7 +42,7 @@ const state = {
   locked: false, busy: false, view3d: false,
   step: 'draw',                    // the step shown: 'draw', 'play' or 'recon'
   freehand: false,                 // Freeform: the next drag draws the outline by hand
-  // a strike of the drum (Play: tap it): {w, A, linear}; the mallet (0 soft ... 1 hard) and
+  // a strike of the drum (Listen: tap it): {w, A, linear}; the mallet (0 soft ... 1 hard) and
   // the ring-out time of mode 1 in seconds
   tap: null, mallet: 0.55, ringOut: 1.5,
   sol: null, modeData: null,
@@ -135,8 +135,7 @@ const app = {
   onGraphHover(x) { state.fxHover = x; drawFxPreview(); },
   // Freeform, Draw by hand: the stroke becomes the drum
   finishFreehand(pts) { finishFreehand(pts); },
-  // Play: a click on the drum strikes it there
-  // Play: a click on the drum strikes it there (a click that only closes the Display menu,
+  // Listen: a click on the drum strikes it there (a click that only closes the Display menu,
   // or one outside the drum, does nothing)
   onPlaneTap(w) {
     if (state.step !== 'play' || !state.sol || !$('displayPop').classList.contains('hidden')) return;
@@ -465,6 +464,7 @@ async function getScene3D() {
   const { Scene3D } = await import('./view3d.js');
   scene3d = new Scene3D($('three'));
   scene3d.resize(window.innerWidth, window.innerHeight);
+  watchTaps3D(scene3d.renderer.domElement);
   scene3d.setHeightScale(state.height);
   scene3d.setWireframe(state.wire);
   if (state.sol) {
@@ -473,6 +473,21 @@ async function getScene3D() {
   }
   applyRecon();
   return scene3d;
+}
+
+// Listen, 3D: a click that does not turn the view strikes the drum where the pointer meets
+// it (the surface as drawn, or the plane z = 0 when the drum is at rest).
+function watchTaps3D(el) {
+  let down = null;
+  el.addEventListener('pointerdown', (e) => { down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null; });
+  el.addEventListener('pointerup', (e) => {
+    const d = down;
+    down = null;
+    if (!d || e.button !== 0 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+    if (!state.view3d || state.busy || !scene3d) return;
+    const w = scene3d.pickDrum(e.clientX, e.clientY);
+    if (w) app.onPlaneTap(w);
+  });
 }
 
 // ------------------------------------------------------------------ polygon
@@ -696,7 +711,7 @@ function showSolution(sol) {
   state.recon = null; state.reconAnim = null; clearFit(); applyRecon();
   showReconIntro();
   $('reconToggles').classList.add('hidden');
-  selectMode(0);
+  clearMode();                            // the drum starts at rest: no mode is shown until one is picked
   refreshButtons();
   setStep('play');
 }
@@ -718,7 +733,10 @@ function buildModeList(sol) {
       `<div class="muted">pitch × ${pitchRatio(sol, j)}</div></div>`;
     item.title = `u${sub(j + 1)}: ω${sub(j + 1)} = ${fmt(w)}, √ω${sub(j + 1)} = ${fmt(Math.sqrt(w))}`;
     item.prepend(cv);
-    item.onclick = () => selectMode(j);
+    item.onclick = () => {
+      if (state.modeData && state.modeData.j === j) clearMode();   // the shown mode: back to the drum at rest
+      else selectMode(j);
+    };
     list.appendChild(item);
     thumbQueue.push([cv, j]);
   }
@@ -781,16 +799,44 @@ function selectMode(j) {
   if (sel) sel.scrollIntoView({ block: 'nearest' });
   updateModeLabel();
   if (scene3d) { scene3d.showMode(u, umax, nodal); scene3d.setAmplitude(amplitude()); }
+  refreshPlayer();
   if (state.phi4) restartDynamics();
   else { pushField(); refreshDisplays(); }
 }
 
+// The drum at rest: no mode shown and no strike. Listen starts here, and a click on the shown
+// mode comes back to it. Flat in 3D as in 2D.
+function clearMode() {
+  state.modeData = null;
+  state.tap = null;
+  plane.tapMark = null;
+  setPlaying(false);
+  sound.stopStrikes();
+  state.t = 0;
+  updateTime();
+  for (const el of $('modeList').children) el.classList.remove('selected');
+  updateModeLabel();
+  refreshPlayer();
+  plane.setField(null);
+  if (scene3d) scene3d.hideMode();
+  updatePhi4Info();
+}
+
+// ▶, ⟲ and the time slider only do something when a mode or a strike is running
+function refreshPlayer() {
+  const idle = !state.modeData && !state.tap;
+  for (const id of ['btnPlay', 'btnReset', 'tSlider']) $(id).disabled = idle;
+}
+
 function updateModeLabel() {
   const md = state.modeData;
-  if (!md) return;
-  const j = md.j, s = sub(j + 1);
   // plain words on screen, the equation on hover
   const el = $('modeLabel');
+  if (!md && !state.tap) {
+    el.innerHTML = `<b>At rest</b> <span class="muted">· pick a mode to watch it vibrate, or tap the drum to strike it</span>`;
+    el.title = 'No mode is shown. Click a mode in the list to show it; click it again to come back here.';
+    return;
+  }
   if (state.tap) {
     el.innerHTML = state.tap.linear
       ? `<b>Strike</b> <span class="muted">· every mode at once, as loud as the drum moves where you tapped; the high ones fade first</span>`
@@ -799,6 +845,7 @@ function updateModeLabel() {
       'with Rayleigh damping: each mode decays at a rate α + βω_n. ⟲ strikes the same place again; pick a mode to go back to it.';
     return;
   }
+  const j = md.j, s = sub(j + 1);
   if (state.phi4) {
     el.innerHTML = `<b>Mode ${j + 1}</b> <span class="muted">· nonlinear (φ${SUP[state.power]}): watch the energy spread to other modes</span>`;
     el.title = `φ(x, 0) = A u${s}(x)/max|u${s}|, φₜ(x, 0) = 0; φₜₜ − Δφ + ${state.power === 3 ? '(λ/2) φ²' : '(λ/6) φ³'} = 0 on ${state.sol.k} modes`;
@@ -818,10 +865,10 @@ function amplitude() {
 
 function pushField() {
   const md = state.modeData;
-  if (!md) { plane.setField(null); return; }
+  if (!md && !state.tap) { plane.setField(null); return; }
   if ((state.phi4 || state.tap) && state.dyn) {
     const d = state.dyn, range = triRange(state.sol, d.phi);
-    plane.setField({ sol: state.sol, j: md.j, u: d.phi, umax: fieldScale(), range,
+    plane.setField({ sol: state.sol, j: md ? md.j : -1, u: d.phi, umax: fieldScale(), range,
                      nodal: contour(state.sol, d.phi, range, 0), amp: 1, levels: state.levels,
                      showFill: state.showFill, dynamic: true, version: ++state.fieldVersion });
     return;
@@ -833,7 +880,11 @@ function pushField() {
 // Bring whichever view is visible up to date with the current time.
 function refreshDisplays() {
   const md = state.modeData;
-  if (!md) return;
+  if (!md && !state.tap) {                 // the drum at rest
+    if (state.view3d) { if (scene3d) scene3d.hideMode(); }
+    else plane.setField(null);
+    return;
+  }
   if (!state.view3d) { pushField(); return; }
   if (!scene3d) return;
   if ((state.phi4 || state.tap) && state.dyn) {
@@ -866,7 +917,9 @@ function setPower(p) {
   $('nLambda').title = `Number N of modes whose eigenvalues and vertex ` +
     (p === 3 ? 'Λ_ijk (i, j, k ≤ N)' : 'Λ_ijkl (i, j, k, l ≤ N)') + ' are used';
   makeDynamics();
-  if (state.modeData) selectMode(state.modeData.j);
+  if (state.tap) strike(state.tap.w);
+  else if (state.modeData) selectMode(state.modeData.j);
+  else updatePhi4Info();
   if (!state.recon) showReconIntro();
   updateNWarning();
   updateLambdaLabel();
@@ -900,15 +953,21 @@ function restartDynamics() {
 
 function updateLambdaLabel() {
   $('lambdaVal').textContent = fmt(lambdaValue(), 3);
-  $('reconLambdaNote').textContent = `uses strength λ = ${fmt(lambdaValue(), 3)} (set in Play › Nonlinear)`;
+  $('reconLambdaNote').textContent = `uses strength λ = ${fmt(lambdaValue(), 3)} (set in Listen › Nonlinear)`;
 }
 
 function updatePhi4Info() {
   const d = state.dyn, md = state.modeData;
-  if (!state.phi4 || !d || !md) return;
+  if (!state.phi4 || !d) return;
+  if (!md && !state.tap) {
+    $('phi4Info').textContent = 'Pick a mode, or tap the drum, to start the nonlinear motion.';
+    const cv = $('energyBars');
+    cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+    return;
+  }
   const E = d.energy();
-  const j = md.j;
-  const other = E.quadratic > 0 ? 1 - E.modes[j] / E.quadratic : 0;
+  const j = md ? md.j : -1;
+  const other = E.quadratic > 0 && j >= 0 ? 1 - E.modes[j] / E.quadratic : 0;
   // Undamped, the total energy is conserved by the equations, so its change is a numerical
   // error; it is shown only if it becomes large enough to matter. A strike is damped: its
   // energy falls by design, so the panel shows how much is left instead.
@@ -948,7 +1007,9 @@ $('phi4').onchange = (e) => {
   $('amp').disabled = !state.phi4;
   $('ampLabel').classList.toggle('disabled', !state.phi4);
   $('phi4Panel').classList.toggle('hidden', !state.phi4);
-  if (state.modeData) selectMode(state.modeData.j);
+  if (state.tap) strike(state.tap.w);
+  else if (state.modeData) selectMode(state.modeData.j);
+  else updatePhi4Info();
   keepDrumClear();
 };
 $('lambda').oninput = (e) => {
@@ -1374,7 +1435,7 @@ function baseRate() {
 
 function setPlaying(on) {
   const was = state.playing;
-  state.playing = on && !!state.modeData;
+  state.playing = on && !!(state.modeData || state.tap);
   $('btnPlay').textContent = state.playing ? '❚❚' : '▶';
   if (was && !state.playing) { updateTime(); updatePhi4Info(); }   // show the state where it stopped
 }
@@ -1528,7 +1589,7 @@ function finishFreehand(pts) {
 }
 
 // ------------------------------------------------------------------ strike
-// Play: a tap strikes the drum at x0. The mallet gives every mode the initial velocity
+// Listen: a tap strikes the drum at x0. The mallet gives every mode the initial velocity
 // b_l = e^(-tau omega_l) u_l(x0) (an impulse at x0, smoothed over the mallet's contact:
 // a soft mallet has a large tau and hardly excites the high modes), and Rayleigh damping
 // makes each mode decay at its own rate sigma_l = alpha + beta omega_l, the high ones first.
@@ -1587,8 +1648,10 @@ async function strike(w) {
   state.tap = { w, A, linear, peak: 0.8 * A };
   plane.tapMark = { w, t0: performance.now(), life: Math.min(3, 1.2 * state.ringOut) };
   state.t = 0;
+  state.modeData = null;                  // a strike sets every mode going: none is selected
   for (const el of $('modeList').children) el.classList.remove('selected');
   updateModeLabel();
+  refreshPlayer();
   updateTime();
   refreshDisplays();
   updatePhi4Info();
@@ -1610,9 +1673,9 @@ $('ringOut').oninput = (e) => {
 };
 
 // ------------------------------------------------------------------ steps
-// The page is three steps, each with only its own controls: Draw (the drum), Play (the
+// The page is three steps, each with only its own controls: Draw (the drum), Listen (the
 // modes, with the bar at the bottom) and Rebuild (the reconstruction and its inset).
-// Play and Rebuild need the modes; going back to Draw edits the drum, which discards them.
+// Listen and Rebuild need the modes; going back to Draw edits the drum, which discards them.
 function setStep(s) {
   if (s !== 'draw' && !state.sol) return;
   if (s === 'draw' && state.locked) { $('btnEdit').onclick(); return; }   // it comes back here unlocked
@@ -1628,7 +1691,7 @@ function setStep(s) {
   plane.dirty = true;
   keepDrumClear();
 }
-// The cards over the canvas must not hide the drum: the bar at the bottom in Play (taller
+// The cards over the canvas must not hide the drum: the bar at the bottom in Listen (taller
 // with Nonlinear open), the inset at the bottom right in Rebuild. If one would cover it,
 // the drum is fitted into the space left free.
 function keepDrumClear() {
@@ -1729,9 +1792,9 @@ window.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
-  else if (state.modeData && (e.key === 'ArrowDown' || e.key === 'ArrowRight')) { e.preventDefault(); selectMode(state.modeData.j + 1); }
-  else if (state.modeData && (e.key === 'ArrowUp' || e.key === 'ArrowLeft')) { e.preventDefault(); selectMode(state.modeData.j - 1); }
-  else if (state.modeData && state.step === 'play' && e.key === ' ') { e.preventDefault(); setPlaying(!state.playing); }
+  else if (state.sol && state.locked && (e.key === 'ArrowDown' || e.key === 'ArrowRight')) { e.preventDefault(); selectMode(state.modeData ? state.modeData.j + 1 : 0); }
+  else if (state.sol && state.locked && (e.key === 'ArrowUp' || e.key === 'ArrowLeft')) { e.preventDefault(); selectMode(state.modeData ? state.modeData.j - 1 : 0); }
+  else if ((state.modeData || state.tap) && state.step === 'play' && e.key === ' ') { e.preventDefault(); setPlaying(!state.playing); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && !state.locked && plane.hover && plane.hover.type === 'vertex') {
     e.preventDefault(); app.deleteVertex(plane.hover.index, plane.hover.loop || 0); plane.hover = null;
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && !state.locked && plane.editor && plane.hover && plane.hover.type === 'handle') {
@@ -1753,7 +1816,7 @@ let infoTick = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (state.playing && state.modeData) {
+  if (state.playing && (state.modeData || state.tap)) {
     const dts = dt * baseRate() * state.speed;
     state.t += dts;
     if ((state.phi4 || state.tap) && state.dyn) {
@@ -1766,7 +1829,7 @@ function frame(now) {
   }
   // a linear strike is heard from its own one-shot buffer (sound.strike), so the mode
   // voices are silent then; a nonlinear one follows the damped dynamics
-  sound.update({ playing: state.playing, j: state.modeData && !(state.tap && state.tap.linear) ? state.modeData.j : null,
+  sound.update({ playing: state.playing, j: state.modeData && !state.tap ? state.modeData.j : null,
                  dyn: state.phi4 ? state.dyn : null, decaying: !!state.tap });
   if (state.reconAnim) stepAlignAnimation(now);
   // an error while drawing must not stop the loop (the page would freeze); it is logged once

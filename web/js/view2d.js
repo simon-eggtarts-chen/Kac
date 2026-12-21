@@ -316,7 +316,7 @@ export class Plane2D {
       this.dirty = true;
       return;
     }
-    // a click on the solved drum strikes it (Play step)
+    // a click on the solved drum strikes it (Listen step)
     if (d.type === 'maybe-click' && !d.moved && d.button === 0 && app.state.locked && !app.state.busy && app.onPlaneTap) {
       app.onPlaneTap(this.toWorld(...s));
       return;

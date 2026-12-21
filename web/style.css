@@ -173,6 +173,9 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 .win-body b { color: var(--white); }
 .help-intro { margin: 10px 0 4px; line-height: 1.5; }
 .help-sub { font-size: 11.5px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: #7f8ea6; margin-top: 12px; }
+.help-legal { margin: 6px 0 2px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.help-legal a { color: var(--aqua); text-decoration: none; }
+.help-legal a:hover { text-decoration: underline; }
 .key-aqua { color: var(--aqua); font-weight: 600; }
 .key-orange { color: var(--orange); font-weight: 600; }
 

@@ -39,9 +39,10 @@ and in **Help**.
 1. **Draw** the drum: Polygon, Freeform or Formula, starting from an example picture or from
    scratch. Advanced: number of modes, mesh resolution, snap to grid. **Compute modes**
    solves the drum and moves on to step 2.
-2. **Play**: the modes are listed in the panel (each with its pitch relative to mode 1; the
-   eigenvalue is on hover), and the bar at the bottom plays the selected one. A mode on its
-   own rings on without fading, as if driven. **Tapping the drum** (in 2D) strikes it
+2. **Listen**: the modes are listed in the panel (each with its pitch relative to mode 1; the
+   eigenvalue is on hover). The drum starts at rest, flat in 3D too; clicking a mode shows it,
+   clicking it again puts it away, and the bar at the bottom plays the selected one. A mode on its
+   own rings on without fading, as if driven. **Tapping the drum** (in 2D or 3D) strikes it
    instead: it rings and fades (below, Sound). **Display**
    holds speed, contour levels, colour fill (3D: height, mesh lines, reset view), volume and
    the pitch readout; **Nonlinear** opens the φ³/φ⁴ interaction.
@@ -192,7 +193,7 @@ browsers require).
   suffices.
 - Without the interaction only the selected mode sounds: a pure tone. It does not fade: a
   single mode rings on, as if driven at its own frequency.
-- **Tapping the drum** (Play, 2D view) strikes it at x₀ instead. The mallet sets every mode
+- **Tapping the drum** (Listen, 2D or 3D) strikes it at x₀ instead. The mallet sets every mode
   in motion with the initial velocity bₙ = e^(−τωₙ) uₙ(x₀): an impulse at x₀, smoothed over
   the mallet's contact (a soft mallet has a large τ and hardly reaches the high modes; under
   Display, τ runs from 1/(4ω₁) for the softest to 1/(3ω₄₀) for the hardest). Each mode then
