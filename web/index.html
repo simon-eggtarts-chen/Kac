@@ -153,8 +153,8 @@
           <div class="sub-title">Modes
             <span class="info" title="Each mode is a pattern the drum can vibrate in, with its own pitch: −Δu = ωu inside the drum, u = 0 on its edge. Its frequency is proportional to √ω.">ⓘ</span></div>
           <div id="solveInfo" class="muted small"></div>
-          <div class="muted small play-hint">The drum starts at rest. Pick a mode and press ▶ to watch it ring on (click it again
-            to put it away), or <b>tap the drum</b> to strike it and hear it fade. Switch on Sound to hear the modes.</div>
+          <div class="muted small play-hint">The drum starts at rest. <b>Pick a mode</b> and press ▶ to watch it ring, or
+            <b>tap the drum</b> anywhere to hear it. Toggle Sound on to hear the modes.</div>
         </div>
         <div id="modeList" tabindex="0"></div>
       </div>
@@ -255,10 +255,10 @@
       <div class="help-sub">2 · Listen</div>
       <ul>
         <li><b>Compute modes</b> works out the modes: −Δu = ωu inside the drum, u = 0 on its edge. The drum starts at rest. Pick a mode from the list to show it, and click it again to put it away; ↑/↓ step through them, Space plays and pauses.</li>
-        <li><b>Tap the drum</b> (in 2D or 3D) to strike it there: every mode is struck as hard as the drum moves at that point, and the drum rings and fades, the high modes first (Rayleigh damping). The sound is the strike at its true pitch and speed; the picture is the same motion slowed down. <b>Display</b> sets the <b>mallet</b> (soft: dull, hard: bright) and the <b>ring-out</b> time. ⟲ strikes the same place again; picking a mode goes back to it. A mode on its own does not fade: it rings on, as if driven.</li>
+        <li><b>Tap the drum</b> (in 2D or 3D) to strike it there: every mode is struck as hard as the drum moves at that point, and the drum rings and fades, the high modes first (Rayleigh damping). The sound is the strike at its true pitch and speed; the picture is the same motion slowed down. <b>Settings</b> sets the <b>mallet</b> (soft: dull, hard: bright) and the <b>ring-out</b> time. ⟲ strikes the same place again; picking a mode goes back to it. A mode on its own does not fade: it rings on, as if driven.</li>
         <li>Colours: <span class="key-aqua">aqua</span> u &lt; 0, <span class="key-orange">orange</span> u &gt; 0; white lines are the nodal lines u = 0, where the drum stays still.</li>
-        <li><b>Sound</b> plays the drum while it moves. Every mode is a tone at f = K√ω with the same K for every drum, so a bigger drum sounds lower (mode 1 of the unit disk is at 150 Hz). A drum whose mode 1 would be below 80 Hz, or whose mode 40 above 4 kHz, is shifted just enough to stay audible; <b>Display</b> says by how much.</li>
-        <li><b>Nonlinear</b> makes the membrane nonlinear: it evolves φₜₜ − Δφ + (λ/6)φ³ = 0 (φ⁴) or φₜₜ − Δφ + (λ/2)φ² = 0 (φ³) from the selected mode, starting at amplitude A; a tap then starts the same dynamics from the struck shape, damped, so the timbre changes as it fades. The bars show how energy spreads to other modes, and the sound warbles as it does. The cubic potential of φ³ is unbounded below, so a large A or λ makes the field escape; the run then stops and says so.</li>
+        <li><b>Toggle Sound</b> plays the drum while it moves. Every mode is a tone at f = K√ω with the same K for every drum, so a bigger drum sounds lower (mode 1 of the unit disk is at 150 Hz). A drum whose mode 1 would be below 80 Hz, or whose mode 40 above 4 kHz, is shifted just enough to stay audible; <b>Settings</b> says by how much.</li>
+        <li><b>Nonlinearity</b> makes the membrane nonlinear: it evolves φₜₜ − Δφ + (λ/6)φ³ = 0 (φ⁴) or φₜₜ − Δφ + (λ/2)φ² = 0 (φ³) from the selected mode, starting at amplitude A; a tap then starts the same dynamics from the struck shape, damped, so the timbre changes as it fades. The bars show how energy spreads to other modes, and the sound warbles as it does. The cubic potential of φ³ is unbounded below, so a large A or λ makes the field escape; the run then stops and says so.</li>
       </ul>
       <div class="help-sub">3 · Rebuild</div>
       <ul>
@@ -294,13 +294,13 @@
       <label class="switch" title="Play the drum through the speakers while it moves: every mode is a tone at its own pitch, as loud as its share of the energy">
         <input type="checkbox" id="sound" role="switch">
         <span class="switch-track" aria-hidden="true"></span>
-        <span>Sound</span>
+        <span>Toggle Sound</span>
       </label>
       <span class="grow"></span>
       <button id="btnNonlinear" class="menu-btn" aria-expanded="false" aria-controls="nlPanel"
-              title="Make the membrane nonlinear, so its modes exchange energy">Nonlinear <span class="caret">▸</span></button>
+              title="Make the membrane nonlinear, so its modes exchange energy">Nonlinearity <span class="caret">▸</span></button>
       <div class="pop-wrap">
-        <button id="btnDisplay" class="menu-btn" aria-expanded="false" aria-controls="displayPop" title="Speed, contours, volume">Display <span class="caret">▾</span></button>
+        <button id="btnDisplay" class="menu-btn" aria-expanded="false" aria-controls="displayPop" title="Speed, contours, colours, volume, mallet and ring-out">Settings <span class="caret">▾</span></button>
         <div id="displayPop" class="pop card-pop hidden">
           <label class="slider">Speed
             <input id="speed" type="range" min="-2.3" max="1.6" step="0.01" value="0">

@@ -33,7 +33,7 @@ http://127.0.0.1:8000/?engine=pyodide.
 
 The page is three steps, chosen at the top of the side panel. Each step shows only its own
 controls; rarely needed settings sit under **Advanced** (or, in the bottom bar, under
-**Display** and **Nonlinear**), and the mathematics behind a label is in its tooltip (ⓘ)
+**Settings** and **Nonlinearity**), and the mathematics behind a label is in its tooltip (ⓘ)
 and in **Help**.
 
 1. **Draw** the drum: Polygon, Freeform or Formula, starting from an example picture or from
@@ -43,9 +43,9 @@ and in **Help**.
    eigenvalue is on hover). The drum starts at rest, flat in 3D too; clicking a mode shows it,
    clicking it again puts it away, and the bar at the bottom plays the selected one. A mode on its
    own rings on without fading, as if driven. **Tapping the drum** (in 2D or 3D) strikes it
-   instead: it rings and fades (below, Sound). **Display**
+   instead: it rings and fades (below, Sound). **Settings**
    holds speed, contour levels, colour fill (3D: height, mesh lines, reset view), volume and
-   the pitch readout; **Nonlinear** opens the φ³/φ⁴ interaction.
+   the pitch readout; **Nonlinearity** opens the φ³/φ⁴ interaction.
 3. **Rebuild** reconstructs the drum from (ω, Λ) and states the result in one sentence;
    **Details** has the full numbers. Advanced: N, φ³ or φ⁴ data, what is drawn, and the
    best-fit polygon. The inset (bottom right) shows the result in its own chart.
@@ -146,7 +146,7 @@ Polygon mode:
 
 ## The φ³ and φ⁴ interactions
 
-The **interaction** switch (under **Nonlinear** in the bottom bar) adds the self-interaction of the action
+The **interaction** switch (under **Nonlinearity** in the bottom bar) adds the self-interaction of the action
 ∫ (½φₜ² − ½|∇φ|² − (λ/p!) φᵖ) with p = 3 or 4 (the **φ³ / φ⁴** buttons), so the membrane
 obeys
 
@@ -177,7 +177,7 @@ truncated to the computed modes.
 
 ## Sound
 
-**Sound** (in the bottom bar; the volume is under Display) plays the drum through the speakers while
+**Toggle Sound** (in the bottom bar; the volume is under Settings) plays the drum through the speakers while
 the animation runs (`js/audio.js`, Web Audio; the first click turns the audio on, as
 browsers require).
 
@@ -196,9 +196,9 @@ browsers require).
 - **Tapping the drum** (Listen, 2D or 3D) strikes it at x₀ instead. The mallet sets every mode
   in motion with the initial velocity bₙ = e^(−τωₙ) uₙ(x₀): an impulse at x₀, smoothed over
   the mallet's contact (a soft mallet has a large τ and hardly reaches the high modes; under
-  Display, τ runs from 1/(4ω₁) for the softest to 1/(3ω₄₀) for the hardest). Each mode then
+  Settings, τ runs from 1/(4ω₁) for the softest to 1/(3ω₄₀) for the hardest). Each mode then
   decays at its own rate σₙ = α + βωₙ (Rayleigh damping), with α and β set so that mode 1
-  rings for the **Ring-out** time T (under Display) and mode 40 for T/6.
+  rings for the **Ring-out** time T (under Settings) and mode 40 for T/6.
   - Without the interaction, the strike is heard at its true pitch and speed: a one-shot
     sum Σ (bₙ/√ωₙ) e^(−σₙt) sin(2πfₙt) (`DrumSound.strike`). The picture shows the same
     motion slowed down as usual, but its fading is slowed less (each mode fades as

@@ -135,7 +135,7 @@ const app = {
   onGraphHover(x) { state.fxHover = x; drawFxPreview(); },
   // Freeform, Draw by hand: the stroke becomes the drum
   finishFreehand(pts) { finishFreehand(pts); },
-  // Listen: a click on the drum strikes it there (a click that only closes the Display menu,
+  // Listen: a click on the drum strikes it there (a click that only closes the Settings menu,
   // or one outside the drum, does nothing)
   onPlaneTap(w) {
     if (state.step !== 'play' || !state.sol || !$('displayPop').classList.contains('hidden')) return;
@@ -839,7 +839,7 @@ function updateModeLabel() {
   }
   if (state.tap) {
     el.innerHTML = state.tap.linear
-      ? `<b>Strike</b> <span class="muted">· every mode at once, as loud as the drum moves where you tapped; the high ones fade first</span>`
+      ? `<b>Strike</b>`
       : `<b>Strike</b> <span class="muted">· nonlinear (φ${SUP[state.power]}): the energy moves between modes as it fades</span>`;
     el.title = 'Initial velocity φₜ(x, 0) = Σ e^(−τω_n) u_n(x₀) u_n(x) (an impulse at x₀, smoothed by the mallet), ' +
       'with Rayleigh damping: each mode decays at a rate α + βω_n. ⟲ strikes the same place again; pick a mode to go back to it.';
@@ -953,7 +953,7 @@ function restartDynamics() {
 
 function updateLambdaLabel() {
   $('lambdaVal').textContent = fmt(lambdaValue(), 3);
-  $('reconLambdaNote').textContent = `uses strength λ = ${fmt(lambdaValue(), 3)} (set in Listen › Nonlinear)`;
+  $('reconLambdaNote').textContent = `uses strength λ = ${fmt(lambdaValue(), 3)} (set in Listen › Nonlinearity)`;
 }
 
 function updatePhi4Info() {
@@ -1598,7 +1598,7 @@ function finishFreehand(pts) {
 //  - Seen: the same motion, slowed down like every animation here. Its fade is slowed less
 //    than its oscillation (each mode fades over 2.5 x ring-out periods of mode 1), so the
 //    picture rings for a few periods instead of fading in a fraction of one.
-//  - With Nonlinear on, the strike starts the phi^3/phi^4 dynamics from the struck shape
+//  - With Nonlinearity on, the strike starts the phi^3/phi^4 dynamics from the struck shape
 //    (peak amplitude A), with the same damping, and the sound follows that run.
 function malletTau(ev) {
   const lo = Math.log(1 / (4 * ev[0])), hi = Math.log(1 / (3 * ev[Math.min(39, ev.length - 1)]));
@@ -1692,7 +1692,7 @@ function setStep(s) {
   keepDrumClear();
 }
 // The cards over the canvas must not hide the drum: the bar at the bottom in Listen (taller
-// with Nonlinear open), the inset at the bottom right in Rebuild. If one would cover it,
+// with Nonlinearity open), the inset at the bottom right in Rebuild. If one would cover it,
 // the drum is fitted into the space left free.
 function keepDrumClear() {
   if (state.view3d || !state.sol) return;
@@ -1762,7 +1762,7 @@ function buildPresetGrid() {
   refreshButtons();
 }
 
-// The two menus of the bottom bar: Display (a pop-up) and Nonlinear (opens below).
+// The two menus of the bottom bar: Settings (a pop-up) and Nonlinearity (opens below).
 function closeMenus() {
   $('displayPop').classList.add('hidden');
   $('btnDisplay').setAttribute('aria-expanded', 'false');
