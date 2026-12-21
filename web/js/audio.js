@@ -103,56 +103,62 @@ export class DrumSound {
   setVolume(v) { this.volume = v; this._master(); if (this.shotGain) this.shotGain.gain.value = 0.5 * v; }
 
   // A strike of the linear drum, heard at its true speed: mode l rings at its pitch with
-  // amplitude amps[l] and dies away as exp(-t / taus[l]) (seconds). It is rendered once into
-  // a buffer and played on its own, so it sounds whether or not the animation runs, and
-  // strikes overlap like real ones.
+  // amplitude amps[l] and dies away as exp(-t / taus[l]) (seconds). Each mode is an
+  // oscillator whose gain rises in 1.5 ms (the mallet's contact) and then decays, both
+  // scheduled on the audio clock: nothing is computed sample by sample here, so a tap
+  // sounds at once and costs the page no time. Strikes overlap like real ones.
   strike(amps, taus) {
     if (!this.ctx || !this.enabled || !this.pitch) return;
-    const ctx = this.ctx, sr = ctx.sampleRate, freqs = this.pitch.freqs;
+    const ctx = this.ctx, freqs = this.pitch.freqs;
     if (!this.shotGain) {
       this.shotGain = ctx.createGain();
       this.shotGain.gain.value = 0.5 * this.volume;
       this.shotGain.connect(this.limiter);           // the same limiter as the modes
     }
     const n = Math.min(amps.length, freqs.length);
-    let tmax = 0;
     const live = [];
-    for (let l = 0; l < n; l++) {
-      if (freqs[l] > F_TOP || !(Math.abs(amps[l]) > 1e-4)) continue;
-      live.push(l);
-      tmax = Math.max(tmax, taus[l]);
-    }
+    for (let l = 0; l < n; l++) if (freqs[l] <= F_TOP && Math.abs(amps[l]) > 1e-4) live.push(l);
     if (!live.length) return;
-    const len = Math.min(Math.ceil(sr * Math.min(12, 5 * tmax)), sr * 12);
-    const buf = ctx.createBuffer(1, len, sr), y = buf.getChannelData(0);
-    for (const l of live) {
-      // the sine by rotation, the decay by a constant factor per sample
-      const w = 2 * Math.PI * freqs[l] / sr, cw = Math.cos(w), sw = Math.sin(w), r = Math.exp(-1 / (sr * taus[l]));
-      let c = 1, s = 0, g = amps[l];
-      const end = Math.min(len, Math.ceil(sr * 7 * taus[l]));
-      for (let i = 0; i < end; i++) {
-        y[i] += g * s;
-        const c2 = c * cw - s * sw; s = s * cw + c * sw; c = c2;
-        g *= r;
-      }
-    }
-    // the contact of the mallet: a 1.5 ms rise; then the peak scaled to 0.9
-    const rise = Math.floor(0.0015 * sr);
+    // loudness: the peak of the summed tones over the first 0.1 s, where it is largest
+    // (every mode still has nearly its full amplitude), scaled to 0.9; the limiter
+    // catches anything above it later
+    const RISE = 0.0015, sr = 24000, m = Math.round(0.1 * sr);
     let peak = 0;
-    for (let i = 0; i < len; i++) { if (i < rise) y[i] *= i / rise; peak = Math.max(peak, Math.abs(y[i])); }
-    if (peak > 0) for (let i = 0; i < len; i++) y[i] *= 0.9 / peak;
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.connect(this.shotGain);
-    src.start();
+    for (let i = 1; i < m; i++) {
+      const t = i / sr;
+      let y = 0;
+      for (const l of live) y += amps[l] * Math.exp(-t / taus[l]) * Math.sin(2 * Math.PI * freqs[l] * t);
+      peak = Math.max(peak, Math.abs(y) * Math.min(1, t / RISE));
+    }
+    if (!(peak > 0)) return;
+    const k = 0.9 / peak, t0 = ctx.currentTime + 0.005;
+    const oscs = [];
+    let end = t0;
+    for (const l of live) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = freqs[l];
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(k * amps[l], t0 + RISE);
+      g.gain.setTargetAtTime(0, t0 + RISE, taus[l]);
+      o.connect(g).connect(this.shotGain);
+      const stop = t0 + Math.min(12, 7 * taus[l]);
+      o.start(t0);
+      o.stop(stop);
+      oscs.push(o);
+      end = Math.max(end, stop);
+    }
     this.shots = (this.shots || []).filter((x) => x.end > ctx.currentTime);
-    this.shots.push({ src, end: ctx.currentTime + len / sr });
-    while (this.shots.length > 6) { const old = this.shots.shift(); try { old.src.stop(); } catch (e) { /* done */ } }
+    this.shots.push({ oscs, end });
+    while (this.shots.length > 6) this._stopShot(this.shots.shift());
+  }
+
+  _stopShot(shot) {
+    for (const o of shot.oscs) { try { o.stop(); } catch (e) { /* done */ } }
   }
 
   // stop the strikes still ringing (a new drum, or the sound switched off)
   stopStrikes() {
-    for (const x of this.shots || []) { try { x.src.stop(); } catch (e) { /* done */ } }
+    for (const x of this.shots || []) this._stopShot(x);
     this.shots = [];
   }
 

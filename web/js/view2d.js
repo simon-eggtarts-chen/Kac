@@ -333,19 +333,18 @@ export class Plane2D {
         this._clicks = (this._clicks || []).filter((c) => performance.now() - c.t < 2000).slice(-3);
         this._clicks.push({ t: performance.now(), s, before: this._copyLoops(), undoLen: app.state.undo.length,
                             inside: !hit && this._insidePolygon(this.toWorld(...s)) });
-        let changed = false;
         if (hit && hit.type === 'vertex') {
           // clicking a vertex does nothing
         } else if (hit && hit.type === 'edge') {
           const loops = this._copyLoops(), L = loops[hit.loop];
           L.splice(hit.index + 1, 0, this.snap(hit.point));
-          if (polygonWithHolesOk(loops)) { app.pushUndo(); app.setPolygonLoops(loops); changed = true; }
+          if (polygonWithHolesOk(loops)) { app.pushUndo(); app.setPolygonLoops(loops); }
           else app.toast('A vertex there would make the boundary cross itself.');
         } else if (!hit) {
           const q = this.snap(this.toWorld(...s));
           const holes = app.state.polyHoles;
           const cand = insertVertex(app.state.pts, q, holes.length ? (c) => polygonWithHolesOk([c, ...holes]) : isSimple);
-          if (cand) { app.pushUndo(); app.setPolygon(cand); changed = true; }
+          if (cand) { app.pushUndo(); app.setPolygon(cand); }
           else app.toast('No way to add that vertex without the boundary crossing itself (or a hole).');
         }
       }

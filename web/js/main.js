@@ -385,7 +385,6 @@ $('ffPreset').onchange = (e) => {
 };
 
 // ------------------------------------------------------------------ modes
-const MODE_EDIT = { polygon: 'Edit polygon', freeform: 'Edit drum', formula: 'Edit formula' };
 function setMode(m) {
   if (m === state.mode || state.locked || state.busy) return;
   state.views[state.mode] = { ...plane.view };
@@ -402,7 +401,6 @@ function setMode(m) {
   for (const el of document.querySelectorAll('[data-for-mode]')) el.classList.toggle('hidden', !el.dataset.forMode.split(' ').includes(m));
   buildPresetGrid();
   setFreehand(false);
-  $('btnEdit').textContent = MODE_EDIT[m];
   $('btnClear').textContent = m === 'polygon' ? 'Clear' : 'Reset';
   $('btnClear').title = m === 'polygon' ? 'Remove all vertices' : m === 'freeform' ? 'Back to the unit disk' : 'Back to f(x) = 1, the unit disk';
   state.polyVersion++;
@@ -545,7 +543,6 @@ function refreshButtons() {
   $('snap').closest('label').classList.toggle('disabled', !ed);
   $('btnContinue').disabled = !ed || !!domainError();
   $('btnContinue').classList.toggle('hidden', state.locked);
-  $('btnEdit').disabled = state.busy;          // never shown: step 1 (Draw) does its job
   $('nModes').disabled = !ed;
   $('meshRes').disabled = !ed;
   for (const b of document.querySelectorAll('#presetGrid button')) b.disabled = !ed;
@@ -673,7 +670,9 @@ $('btnContinue').onclick = async () => {
   }
 };
 
-$('btnEdit').onclick = () => {
+// Back to step 1: the drum becomes editable again, and the modes and everything computed
+// from them are discarded.
+function editDrum() {
   state.locked = false;
   state.sol = null; state.modeData = null; state.dyn = null; state.tap = null; plane.tapMark = null;
   state.recon = null; state.reconAnim = null; clearFit(); applyRecon();
@@ -687,7 +686,7 @@ $('btnEdit').onclick = () => {
   refreshButtons();
   plane.dirty = true;
   setStep('draw');
-};
+}
 
 function showSolution(sol) {
   state.sol = sol;
@@ -1678,7 +1677,7 @@ $('ringOut').oninput = (e) => {
 // Listen and Rebuild need the modes; going back to Draw edits the drum, which discards them.
 function setStep(s) {
   if (s !== 'draw' && !state.sol) return;
-  if (s === 'draw' && state.locked) { $('btnEdit').onclick(); return; }   // it comes back here unlocked
+  if (s === 'draw' && state.locked) { editDrum(); return; }   // it comes back here unlocked
   state.step = s;
   document.body.dataset.step = s;
   for (const b of document.querySelectorAll('#steps .step')) {
@@ -1701,7 +1700,7 @@ function keepDrumClear() {
   const r = card.getBoundingClientRect();
   if (!r.width) return;
   const bb = bbox(state.sol.polygon);
-  const [sx0, sy0] = plane.toScreen(bb.xmin, bb.ymax), [sx1, sy1] = plane.toScreen(bb.xmax, bb.ymin);
+  const [sx0] = plane.toScreen(bb.xmin, bb.ymax), [sx1, sy1] = plane.toScreen(bb.xmax, bb.ymin);
   const covered = sy1 > r.top - 8 && sx1 > r.left - 8 && sx0 < r.right + 8;
   if (!covered) return;
   if (state.step === 'play') plane.padBottom = window.innerHeight - r.top + 14;
