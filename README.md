@@ -1,3 +1,3 @@
 # Kac
 
-https://simon-eggtarts-chen.github.io/Kac/web/
+https://simon-chen-tacos.github.io/Kac/web/
