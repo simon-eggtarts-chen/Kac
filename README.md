@@ -50,7 +50,7 @@ instead. The solver, the reconstruction and every control are documented in
 
 ## Related work
 
-This project was developed independently of [Eigendrum](https://eigendrum.com).
+This project was developed independently of [Eigendrum](https://eigendrum.com). I've been working on this idea with Achim Kempf since September 2024, please don't sue me.
 
 ## Citing
 
